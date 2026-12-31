@@ -51,7 +51,7 @@ SSH_KEY=os.path.join(SSH_DIR,'id_router')
 # Valores por defecto embebidos: garantizan que el flujo funcione en un clon NUEVO aunque
 # no haya config/local.conf (gitignored) ni ap.conf.example. local.conf > ap.conf.example > esto.
 CONF_DEFAULTS={
-    'WIFI_SSID':'wifi_alto','WIFI_PSK':'12345678','WIFI_AUTH':'WPA2PSK',
+    'WIFI_SSID':'MiAP','WIFI_PSK':'CHANGEME-set-your-own-key','WIFI_AUTH':'WPA2PSK',
     'WIFI_ENCRYPT':'AES','WIFI_COUNTRY':'ES','WIFI_COUNTRYREGION':'1',
     'WIFI_CHANNEL':'11','WIFI_HT_BW':'1','WIFI_HT_EXTCHA':'0','WIFI_HT_GI':'1',
     'WIFI_HT_MCS':'33','WIFI_BSSCOEX':'0','WIFI_WMM':'1','WIFI_TXBURST':'1',
