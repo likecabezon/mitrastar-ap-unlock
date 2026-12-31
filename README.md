@@ -23,10 +23,13 @@ permission, firewall), auto-detects the PC IP, generates your SSH key if missing
 default profile (`ap-extender`) from cold until the Wi-Fi AP + SSH management are up. Takes ~8 min
 (loading the kernel over serial is slow but reliable).
 
-When it finishes, connect over the LAN:
+When it finishes, connect over the LAN with the one standard command (reads the IP/port/key
+from your config, no need to remember anything):
 ```bash
-ssh -i config/ssh/id_router -p 2222 root@192.168.1.250
+python3 tools/router.py --connect
 ```
+(equivalent to `ssh -i config/ssh/id_router -p 2222 root@192.168.1.250`). On Windows:
+`python tools\router.py --connect` (needs the OpenSSH client).
 
 ## Supported operating systems
 

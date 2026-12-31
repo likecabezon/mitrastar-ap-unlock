@@ -23,10 +23,13 @@ puerto serie, firewall), autodetecta la IP del PC, genera tu clave SSH si no exi
 el perfil por defecto (`ap-extender`) de frío hasta dejar el AP WiFi + SSH de gestión.
 Tarda ~8 min (la carga del kernel por serie es lenta pero fiable).
 
-Al terminar, conéctate por LAN:
+Al terminar, conéctate por LAN con un único comando estándar (lee IP/puerto/clave de tu
+config, sin recordar nada):
 ```bash
-ssh -i config/ssh/id_router -p 2222 root@192.168.1.250
+python3 tools/router.py --connect
 ```
+(equivale a `ssh -i config/ssh/id_router -p 2222 root@192.168.1.250`). En Windows:
+`python tools\router.py --connect` (necesita el cliente OpenSSH).
 
 ## Personalización (fácil de modificar)
 

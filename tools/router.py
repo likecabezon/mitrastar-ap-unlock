@@ -474,8 +474,9 @@ def run_mgmt(d, a):
         d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
         rc=5
     elif a.mgmt=='ssh':
-        d.out("\n[*] ENCRYPTED LAN management: ssh -i config/ssh/id_router -p %d root@%s\n"%(a.ssh_port,a.mgmt_ip))
-        d.out("[*] (needs the PC http open on the %s firewall: %s, and the cable on a LAN port)\n"%(fwname,fwtip))
+        d.out("\n[*] ENCRYPTED LAN management is UP. Connect the easy way:\n")
+        d.out("[*]   python3 tools/router.py --connect\n")
+        d.out("[*] (or manually: ssh -i config/ssh/id_router -p %d root@%s)\n"%(a.ssh_port,a.mgmt_ip))
     elif a.mgmt=='telnet':
         d.out("\n[*] UNENCRYPTED LAN management: telnet %s %d -> root shell (trusted LAN only)\n"%(a.mgmt_ip,a.telnet_port))
     return rc
@@ -683,10 +684,33 @@ def main():
                     help='ALL-IN-ONE: host check+fix (sudo) then load the default profile '
                          '(os-config). Same as: --check --fix  +  --stage os-config --profile ap-extender. '
                          'The manual stages remain available separately.')
+    ap.add_argument('--connect', action='store_true',
+                    help='open a shell to the router over the LAN (SSH on --ssh-port with config/ssh/id_router, '
+                         'or telnet with --telnet). Uses MGMT_IP from config. No serial/kernel needed.')
     a=ap.parse_args()
     if a.telnet: a.mgmt='telnet'   # the shortcut wins
     if a.host_ip is None:          # auto-detect the PC IP toward the gateway (portable on any PC)
         a.host_ip=detect_host_ip(a.mgmt_gw)
+
+    if a.connect:   # open a LAN shell to the router (no serial, no kernel). The standard easy way in.
+        if a.mgmt=='telnet' or a.telnet:
+            cmd=['telnet', a.mgmt_ip, str(a.telnet_port)]
+        else:
+            if not os.path.exists(SSH_KEY):
+                sys.stderr.write("[!] no SSH key at %s. Load the router first "
+                                 "(python3 tools/router.py --setup) so it gets generated.\n"%SSH_KEY)
+                return 2
+            # The router regenerates its host key on every cold boot, so do NOT pin it (ephemeral
+            # device on a trusted LAN): skip known_hosts to avoid the 'HOST KEY CHANGED' refusal.
+            cmd=['ssh','-i',SSH_KEY,'-p',str(a.ssh_port),
+                 '-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=%s'%os.devnull,
+                 '-o','LogLevel=ERROR','root@%s'%a.mgmt_ip]
+        sys.stderr.write("[*] %s\n"%' '.join(cmd))
+        try: return subprocess.call(cmd)
+        except OSError:
+            sys.stderr.write("[!] '%s' not found. Install an %s client (OpenSSH).\n"
+                             %(cmd[0], 'SSH' if cmd[0]=='ssh' else 'telnet'))
+            return 2
 
     if a.check:   # HOST preflight (does not open the serial port; does not touch the router) and EXIT
         return preflight(a, a.fix)
