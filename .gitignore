@@ -32,3 +32,7 @@ ESP32_ADAPTER/sdkconfig.old
 
 # Toolchain/fuentes de cross-compilacion (regenerables)
 profiles/ssh-lan/files/*.tmp
+
+# scripts generados y servidos al router por http (efimeros)
+profiles/ssh-lan/files/*.gen.sh
+profiles/ssh-lan/files/_push*
