@@ -31,6 +31,13 @@ python3 tools/router.py --connect
 (equivale a `ssh -i config/ssh/id_router -p 2222 root@192.168.1.250`). En Windows:
 `python tools\router.py --connect` (necesita el cliente OpenSSH).
 
+Una carga correcta también escribe una entrada en `~/.ssh/config` para la IP de gestión (puerto,
+usuario `root` y **solo** la clave autogenerada), así que también vale el comando a secas:
+```bash
+ssh root@192.168.1.250
+```
+Esa entrada se puede crear cuando quieras con `python3 tools/router.py --install-ssh-config`.
+
 ## Personalización (fácil de modificar)
 
 Toda la configuración vive en **`config/local.conf`** (se autocrea desde `config/ap.conf.example`

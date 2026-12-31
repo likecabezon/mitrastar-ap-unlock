@@ -116,6 +116,31 @@ def ensure_ssh_key():
         r=1
     return r==0 and os.path.exists(pub)
 
+SSH_CFG_BEGIN='# >>> mitrastar-ap-unlock (auto-managed) >>>'
+SSH_CFG_END='# <<< mitrastar-ap-unlock (auto-managed) <<<'
+
+def install_ssh_config(mgmt_ip, ssh_port, key):
+    # Writes a managed block in ~/.ssh/config so that a bare `ssh root@<MGMT_IP>` just works:
+    # it pins Port, User root, and ONLY the auto-generated key (IdentitiesOnly yes), and skips
+    # known_hosts (the router regenerates its host key every cold boot). Idempotent (markers).
+    path=os.path.join(os.path.expanduser('~'), '.ssh', 'config')
+    block=('%s\nHost %s\n    HostName %s\n    User root\n    Port %d\n'
+           '    IdentityFile %s\n    IdentitiesOnly yes\n'
+           '    StrictHostKeyChecking no\n    UserKnownHostsFile %s\n%s\n'
+           %(SSH_CFG_BEGIN, mgmt_ip, mgmt_ip, int(ssh_port), key, os.devnull, SSH_CFG_END))
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        old=open(path).read() if os.path.exists(path) else ''
+        import re as _re
+        old=_re.sub(_re.escape(SSH_CFG_BEGIN)+r'.*?'+_re.escape(SSH_CFG_END)+r'\n?', '', old, flags=_re.S)
+        new=(old.rstrip()+'\n\n' if old.strip() else '')+block
+        open(path,'w').write(new)
+        try: os.chmod(path,0o600)
+        except OSError: pass
+        return path
+    except OSError:
+        return None
+
 def _shq(v):
     # entrecomillado seguro para shell POSIX: 'valor' con escape de comillas simples
     return "'"+str(v).replace("'", "'\\''")+"'"
@@ -474,9 +499,12 @@ def run_mgmt(d, a):
         d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
         rc=5
     elif a.mgmt=='ssh':
-        d.out("\n[*] ENCRYPTED LAN management is UP. Connect the easy way:\n")
-        d.out("[*]   python3 tools/router.py --connect\n")
-        d.out("[*] (or manually: ssh -i config/ssh/id_router -p %d root@%s)\n"%(a.ssh_port,a.mgmt_ip))
+        d.out("\n[*] ENCRYPTED LAN management is UP.\n")
+        cfgp=install_ssh_config(a.mgmt_ip, a.ssh_port, SSH_KEY)
+        if cfgp:
+            d.out("[*] wrote a ~/.ssh/config entry -> you can now just:  ssh root@%s\n"%a.mgmt_ip)
+        d.out("[*] or:  python3 tools/router.py --connect\n")
+        d.out("[*] (full form: ssh -i config/ssh/id_router -p %d root@%s)\n"%(a.ssh_port,a.mgmt_ip))
     elif a.mgmt=='telnet':
         d.out("\n[*] UNENCRYPTED LAN management: telnet %s %d -> root shell (trusted LAN only)\n"%(a.mgmt_ip,a.telnet_port))
     return rc
@@ -687,10 +715,21 @@ def main():
     ap.add_argument('--connect', action='store_true',
                     help='open a shell to the router over the LAN (SSH on --ssh-port with config/ssh/id_router, '
                          'or telnet with --telnet). Uses MGMT_IP from config. No serial/kernel needed.')
+    ap.add_argument('--install-ssh-config', action='store_true', dest='install_ssh_config',
+                    help='write a ~/.ssh/config entry for MGMT_IP (Port, User root, ONLY the auto-generated '
+                         'key) so a bare `ssh root@<MGMT_IP>` works. Done automatically after a successful load.')
     a=ap.parse_args()
     if a.telnet: a.mgmt='telnet'   # the shortcut wins
     if a.host_ip is None:          # auto-detect the PC IP toward the gateway (portable on any PC)
         a.host_ip=detect_host_ip(a.mgmt_gw)
+
+    if a.install_ssh_config:   # write the ~/.ssh/config entry and exit (no serial, no router)
+        ensure_ssh_key()
+        p=install_ssh_config(a.mgmt_ip, a.ssh_port, SSH_KEY)
+        if p:
+            sys.stderr.write("[*] wrote %s -> you can now just:  ssh root@%s\n"%(p, a.mgmt_ip))
+            return 0
+        sys.stderr.write("[!] could not write ~/.ssh/config\n"); return 2
 
     if a.connect:   # open a LAN shell to the router (no serial, no kernel). The standard easy way in.
         if a.mgmt=='telnet' or a.telnet:
