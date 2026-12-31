@@ -1,0 +1,50 @@
+# =====================================================================
+#  ROUTER_MISTRASTAR — CONFIG LOCAL (NO se sube: esta en .gitignore)
+#  Los scripts del proyecto (device.sh / router.py / wifi_reload.sh)
+#  LEEN la configuracion de aqui. Edita SOLO este fichero.
+#  Formato: shell `source`-able (KEY="valor"), sin espacios alrededor del =.
+# =====================================================================
+
+# ---------- WiFi AP (2.4 GHz, Ralink RT5390 1T1R, driver rt3593ap) ----------
+WIFI_SSID="MiAP"
+WIFI_PSK="CAMBIAME"            # pon tu clave aqui en config/local.conf
+WIFI_AUTH="WPA2PSK"              # WPA2PSK (recomendado). WPA3/PMF NO soportado por este driver.
+WIFI_ENCRYPT="AES"              # AES (no usar TKIP: capa a 54M y es inseguro)
+WIFI_COUNTRY="ES"
+WIFI_COUNTRYREGION="1"           # region 2.4GHz (1 = ch 1-13, Europa)
+
+# --- Rendimiento (optimizado 2026-12-22; techo real ~80-90 Mbit a 40MHz, 1 stream) ---
+WIFI_CHANNEL="11"                # VALIDADO: 11 + ext ABAJO. En 2.4GHz el 40MHz NO cuajaba en canal 1.
+WIFI_HT_BW="1"                   # 0=20MHz  1=40MHz  (40MHz = doble de velocidad)
+WIFI_HT_EXTCHA="0"               # extension: 0=ABAJO (obligatorio con canal 8..13, p.ej. 11), 1=ARRIBA (canal 1..7)
+WIFI_HT_GI="1"                   # 1=short guard interval (+11% velocidad)
+WIFI_HT_MCS="33"                 # 33=auto rate
+WIFI_BSSCOEX="0"                 # 0=NO caer a 20MHz por redes vecinas (FUERZA 40MHz). 1=buen vecino (cae a 20)
+WIFI_WMM="1"                     # 1=WMM ON  <-- IMPRESCINDIBLE para 802.11n (agregacion A-MPDU)
+WIFI_TXBURST="1"                 # 1=TX burst ON
+WIFI_TXPOWER="100"               # % (0-100). 100=maximo permitido por CountryCode (tope legal ES).
+WIFI_HIDESSID="0"                # 1=ocultar SSID
+WIFI_WPS="0"                     # 0=WPS desactivado (seguridad)
+
+# ---------- Red / bridge / gestion ----------
+MGMT_IP="192.168.1.250"          # IP de gestion del bridge (FUERA del pool DHCP del router principal)
+MGMT_MASK="255.255.255.0"
+MGMT_GW="192.168.1.1"            # router principal (gateway de casa)
+TELNET_PORT="23"                 # utelnetd (shell root por LAN, SIN cifrar: solo LAN de confianza)
+LAN_BACKHAUL_PORT="LAN1"         # puerto fisico del equipo donde va el cable al switch de casa (NO el de INTERNET)
+
+# ---------- Host (PC) ----------
+SERIAL_DEV="/dev/ttyUSB0"
+SERIAL_BAUD="115200"
+
+# =====================================================================
+#  DATOS DE RED MEDIDOS  (ver docs/06_RED_Y_VELOCIDADES.md para el detalle)
+# =====================================================================
+#  Switch:        Realtek RTL8367B  => puertos LAN y WAN son GIGABIT (10/100/1000)
+#  Enlace actual: Port0 (cable backhaul) negociado a 100M/Full  <-- limitado por cable o por el puerto del router principal, NO por el equipo
+#  Trunk interno: Port6/Port7 = 1000M/Full (SoC<->switch)
+#  RF WiFi:       RT5390 = 1 stream. Techo PHY 72 Mbit (20MHz) / 150 Mbit (40MHz SGI)
+#                 => throughput real ~40 Mbit (20MHz)  /  ~80-90 Mbit (40MHz)
+#  Veredicto cat5e: NO es necesario para el extensor WiFi (el WiFi 2.4GHz nunca pasa de ~90 Mbit < 100 Mbit del enlace actual).
+#                   Solo compensaria si: (a) el router principal tiene puerto gigabit y el cable actual es viejo/2-pares
+#                   y quieres >100 Mbit por CABLE a un PC conectado a este equipo, o (b) uses el 5GHz (Quantenna) en el futuro.

@@ -1,0 +1,34 @@
+# === ROUTER_MISTRASTAR — ficheros locales que NO se suben ===
+
+# Config LOCAL con secretos (clave WiFi, IPs de tu casa). Los scripts la leen de aqui.
+config/local.conf
+
+# Volcados grandes de flash/firmware y arboles extraidos (binarios, no van al repo)
+flash_manual.bin
+u-boot.bin
+*.extracted/
+filesystem.squashfs.extracted/
+segundo_fs.bin.extracted/
+flash_manual.bin.extracted/
+uboot_re/*.bin
+# ...pero el kernel parcheado SÍ va al repo: es lo que router.py carga para arrancar
+# el router, y un clon nuevo no puede regenerarlo (necesitaria flash_manual.bin). No es secreto.
+!uboot_re/kernel_patched.bin
+
+# Logs de sesiones en vivo
+logs/*.log
+
+# Temporales
+*.pyc
+__pycache__/
+
+# Claves SSH privadas
+config/ssh/
+
+# Build del ESP32 (regenerable con idf.py)
+ESP32_ADAPTER/build/
+ESP32_ADAPTER/sdkconfig
+ESP32_ADAPTER/sdkconfig.old
+
+# Toolchain/fuentes de cross-compilacion (regenerables)
+profiles/ssh-lan/files/*.tmp

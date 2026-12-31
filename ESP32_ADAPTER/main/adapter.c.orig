@@ -1,0 +1,130 @@
+#include <stdio.h>
+
+#include <stdlib.h>
+
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+
+#include "freertos/task.h"
+
+#include "driver/uart.h"
+
+#include "driver/gpio.h"
+
+
+
+#define BUF_SIZE (1024)
+
+
+
+#define ROUTER_TX_PIN 4  // Conecta al RX del Router
+
+#define ROUTER_RX_PIN 5  // Conecta al TX del Router
+
+
+
+// Función auxiliar para cambiar los baudios de un puerto de forma segura
+
+void cambiar_velocidad(uart_port_t uart_num, uint32_t nuevos_baudios) {
+
+    // Esperamos a que los buffers de transmisión se vacíen antes de cambiar
+
+    uart_wait_tx_done(uart_num, portMAX_DELAY);
+
+    uart_set_baudrate(uart_num, nuevos_baudios);
+
+    printf("\n[ESP32] Interfaz UART_%d cambiada a %lu baudios\n", uart_num, nuevos_baudios);
+
+}
+
+
+
+void app_main(void) {
+
+    // 1. Configurar UART0 (PC - USB) Inicialmente a 115200
+
+    uart_config_t uart0_config = {
+
+        .baud_rate = 115200,
+
+        .data_bits = UART_DATA_8_BITS,
+
+        .parity    = UART_PARITY_DISABLE,
+
+        .stop_bits = UART_STOP_BITS_1,
+
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+
+        .source_clk = UART_SCLK_DEFAULT,
+
+    };
+
+    uart_driver_install(UART_NUM_0, BUF_SIZE * 2, 0, 0, NULL, 0);
+
+    uart_param_config(UART_NUM_0, &uart0_config);
+
+
+
+    // 2. Configurar UART2 (Router) Inicialmente a 115200
+
+    uart_config_t uart2_config = {
+
+        .baud_rate = 115200, 
+
+        .data_bits = UART_DATA_8_BITS,
+
+        .parity    = UART_PARITY_DISABLE,
+
+        .stop_bits = UART_STOP_BITS_1,
+
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+
+        .source_clk = UART_SCLK_DEFAULT,
+
+    };
+
+    uart_driver_install(UART_NUM_2, BUF_SIZE * 2, 0, 0, NULL, 0);
+
+    uart_param_config(UART_NUM_2, &uart2_config);
+
+    uart_set_pin(UART_NUM_2, ROUTER_TX_PIN, ROUTER_RX_PIN, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
+
+
+
+    uint8_t *data_from_pc = (uint8_t *) malloc(BUF_SIZE);
+
+    uint8_t *data_from_router = (uint8_t *) malloc(BUF_SIZE);
+
+
+
+    printf("\n[ESP32] Puente UART Activo. Modo puente a 115200 bps.\n");
+
+    while (1) {
+        uint8_t data_from_pc[BUF_SIZE];
+        uint8_t data_from_router[BUF_SIZE];
+
+        // 1. Leemos del PC de forma instantánea (Sin bloquear hilos)
+        int len_pc = uart_read_bytes(UART_NUM_0, data_from_pc, BUF_SIZE, 0);
+        if (len_pc > 0) {
+            uart_write_bytes(UART_NUM_2, (const char *) data_from_pc, len_pc);
+        }
+
+        // 2. Leemos del Router de forma instantánea (Sin bloquear hilos)
+        int len_router = uart_read_bytes(UART_NUM_2, data_from_router, BUF_SIZE, 0);
+        if (len_router > 0) {
+            uart_write_bytes(UART_NUM_0, (const char *) data_from_router, len_router);
+        }
+
+        // 3. LA SOLUCIÓN CRÍTICA: Forzamos un retraso mínimo de 1 tick de FreeRTOS.
+        // Esto cede el control al planificador del sistema operativo justo el tiempo 
+        // necesario para resetear el Watchdog (IDLE0), pero es tan rápido (aprox. 1ms o 10ms 
+        // según tu configuración de FreeRTOS) que para la línea serie es instantáneo.
+        vTaskDelay(1); 
+    }
+
+    
+
+}
+
+

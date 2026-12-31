@@ -1,0 +1,3 @@
+# Tick a 1 kHz (1 ms) -> baja la latencia del puente para XMODEM a baud alto.
+# (el firmware antiguo usaba 100 Hz = 10 ms, que ahoga la transferencia rapida)
+CONFIG_FREERTOS_HZ=1000

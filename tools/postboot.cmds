@@ -1,0 +1,21 @@
+# postboot.cmds — comandos que se ejecutan en la shell root tras el 'go'.
+# TODO vive en RAM (volatil). NO metas aqui escrituras a flash (mtd/nandwrite/flashcp).
+# Lineas que empiezan por # o vacias se ignoran. Se envian en orden.
+# Este es un ESQUELETO base seguro; lo ampliaremos cuando definamos la config (AP/bridge/ssh/app).
+
+# --- sistema de ficheros virtuales ---
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t tmpfs tmpfs /tmp
+
+# --- comprobaciones informativas (no cambian nada) ---
+echo "=== cmdline ==="; cat /proc/cmdline
+echo "=== demonios de red disponibles ==="; ls -l /usr/sbin/dropbear /usr/sbin/telnetd /usr/sbin/utelnetd /sbin/telnetd 2>/dev/null
+echo "=== herramientas de red ==="; ls -l /sbin/ifconfig /sbin/ip /usr/sbin/brctl /sbin/brctl 2>/dev/null
+echo "=== interfaces ==="; cat /proc/net/dev
+
+# --- PENDIENTE (lo activaremos cuando decidamos la config, SIN flash): ---
+# telnetd sin password:   /usr/sbin/telnetd -l /bin/sh
+# dropbear sin password:  /usr/sbin/dropbear -B -R    (requiere claves; evaluar)
+# red/bridge AP:          ifconfig / brctl / configurar switch RTL8368MB
+# app custom:             /tmp/mi_app &
