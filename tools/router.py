@@ -399,7 +399,7 @@ def setup_mgmt_script(mgmt, mgmt_ip, mask, gw, telnet_port=23, ssh_port=2222,
             'i=0; while [ ! -s /tmp/dropbearmulti ] && [ $i -lt 5 ]; do wget -q -O /tmp/dropbearmulti %s/dropbearmulti; i=$((i+1)); [ -s /tmp/dropbearmulti ] || sleep 2; done'%base,
             'i=0; while [ ! -s /tmp/root/.ssh/authorized_keys ] && [ $i -lt 5 ]; do wget -q -O /tmp/root/.ssh/authorized_keys %s/authorized_keys.pub; i=$((i+1)); [ -s /tmp/root/.ssh/authorized_keys ] || sleep 2; done'%base,
             'chmod +x /tmp/dropbearmulti; chmod 600 /tmp/root/.ssh/authorized_keys',
-            'if [ ! -s /tmp/dropbearmulti ] || [ ! -s /tmp/root/.ssh/authorized_keys ]; then echo "ERR_MGMT: wget vacio desde %s -> abre el http del PC (sudo ufw allow %d/tcp) y reintenta; NO arranco dropbear"; echo DONE; exit 0; fi'%(base,int(http_port)),
+            'if [ ! -s /tmp/dropbearmulti ] || [ ! -s /tmp/root/.ssh/authorized_keys ]; then echo "ERR_MGMT: empty wget from %s -> open the PC http port on its firewall and retry; dropbear NOT started"; echo DONE; exit 0; fi'%base,
             '[ -s /tmp/db_ed25519 ] || /tmp/dropbearmulti dropbearkey -t ed25519 -f /tmp/db_ed25519 >/dev/null 2>&1',
             'killall dropbearmulti 2>/dev/null; sleep 1',
             '/tmp/dropbearmulti dropbear -p %d -r /tmp/db_ed25519 -E -P /tmp/dropbear.pid 2>/tmp/dropbear.log &'%int(ssh_port),
@@ -465,15 +465,17 @@ def run_mgmt(d, a):
     d.out(out)
     if httpd: httpd.terminate()
     rc=0
+    fwname, fwcmd = host_firewall(a.http_port)
+    fwtip = fwcmd if fwcmd else "open port %d on your firewall"%a.http_port
     if a.mgmt=='ssh' and 'ERR_MGMT' in out:
         d.out("\n[!] SSH NOT started: the router could not fetch dropbearmulti/key from the PC http.\n")
-        d.out("[!] Open the port: sudo ufw allow %d/tcp (and check the PC has IP %s).\n"%(a.http_port,a.host_ip))
-        d.out("[!] Then RETRY only the management (no power-cycle, no kernel reload):\n")
+        d.out("[!] Open the port on this host's firewall (%s):\n[!]   %s\n"%(fwname,fwtip))
+        d.out("[!] (also check the PC has IP %s). Then RETRY only the management (no kernel reload):\n"%a.host_ip)
         d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
         rc=5
     elif a.mgmt=='ssh':
         d.out("\n[*] ENCRYPTED LAN management: ssh -i config/ssh/id_router -p %d root@%s\n"%(a.ssh_port,a.mgmt_ip))
-        d.out("[*] (needs the PC http open: sudo ufw allow %d/tcp, and the cable on a LAN port)\n"%a.http_port)
+        d.out("[*] (needs the PC http open on the %s firewall: %s, and the cable on a LAN port)\n"%(fwname,fwtip))
     elif a.mgmt=='telnet':
         d.out("\n[*] UNENCRYPTED LAN management: telnet %s %d -> root shell (trusted LAN only)\n"%(a.mgmt_ip,a.telnet_port))
     return rc
@@ -485,6 +487,28 @@ def _which(prog):
 def _run_out(cmd):
     try: return subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode('utf-8','replace')
     except Exception: return None
+
+def _run(cmd):
+    # returns (rc, stdout_str); rc=127 if the program is missing
+    try:
+        p=subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        return p.returncode, (p.stdout or b'').decode('utf-8','replace')
+    except OSError: return 127,''
+
+def host_firewall(http_port):
+    # Detects the host firewall and returns (name, allow_cmd) with the RIGHT command to open the
+    # http port on THIS system. firewalld (Fedora/RHEL), ufw (Debian/Ubuntu), Windows, or none.
+    import platform
+    osn=platform.system()
+    if osn=='Windows':
+        return ('windows',
+                'netsh advfirewall firewall add rule name="router-http" dir=in action=allow protocol=TCP localport=%d'%http_port)
+    if osn=='Linux':
+        if _which('firewall-cmd'): return ('firewalld', 'sudo firewall-cmd --add-port=%d/tcp'%http_port)
+        if _which('ufw'):          return ('ufw',       'sudo ufw allow %d/tcp'%http_port)
+        if _which('nft'):          return ('nftables',  'sudo nft add rule inet filter input tcp dport %d accept'%http_port)
+        return ('none', None)
+    return ('none', None)   # macOS: firewall off by default for incoming on these ports
 
 def _port_free(port):
     import socket
@@ -550,12 +574,24 @@ def preflight(a, fix):
             else:
                 hint("check the adapter and the serial port argument")
 
-    # 3) firewall (Linux ufw only; warn on Windows/mac)
-    if osname=='Linux' and _which('ufw'):
+    # 3) firewall (auto-detected: firewalld / ufw / nftables / Windows / none)
+    fwname, fwcmd = host_firewall(a.http_port)
+    if fwname=='firewalld':
+        rc,st=_run(['firewall-cmd','--state'])
+        if rc==0 and 'running' in st:
+            rc2,_=_run(['firewall-cmd','--query-port=%d/tcp'%a.http_port])
+            if rc2==0: ok("firewalld running and %d/tcp OPEN"%a.http_port)
+            else:
+                bad("firewalld ACTIVE and %d/tcp NOT open (router would fail to fetch dropbearmulti)"%a.http_port)
+                hint(fwcmd)
+                if fix: dofix(['sudo','firewall-cmd','--add-port=%d/tcp'%a.http_port])
+        else:
+            ok("firewalld installed but not running (not blocking %d)"%a.http_port)
+    elif fwname=='ufw':
         st=_run_out(['sudo','-n','ufw','status'])
         if st is None:
             wr("cannot read 'ufw status' without sudo; if ufw is active, open %d/tcp"%a.http_port)
-            hint("sudo ufw allow %d/tcp"%a.http_port)
+            hint(fwcmd)
             if fix: dofix(['sudo','ufw','allow','%d/tcp'%a.http_port])
         elif 'Status: active' in st:
             import re as _re
@@ -563,15 +599,18 @@ def preflight(a, fix):
                 ok("ufw active and %d/tcp ALLOWED"%a.http_port)
             else:
                 bad("ufw ACTIVE and %d/tcp NOT allowed (router would fail to fetch dropbearmulti)"%a.http_port)
-                hint("sudo ufw allow %d/tcp"%a.http_port)
+                hint(fwcmd)
                 if fix: dofix(['sudo','ufw','allow','%d/tcp'%a.http_port])
         else:
             ok("ufw installed but INACTIVE (not blocking %d)"%a.http_port)
-    elif osname=='Windows':
+    elif fwname=='nftables':
+        wr("nftables present: if it blocks inbound, open %d/tcp so the router can fetch dropbearmulti"%a.http_port)
+        hint(fwcmd)
+    elif fwname=='windows':
         wr("Windows Firewall may block the PC http server on %d; allow Python if prompted, or add a rule"%a.http_port)
-        hint('netsh advfirewall firewall add rule name="router-http" dir=in action=allow protocol=TCP localport=%d'%a.http_port)
+        hint(fwcmd)
     else:
-        ok("no ufw (no host firewall blocking %d)"%a.http_port)
+        ok("no known host firewall (firewalld/ufw/nftables) blocking %d"%a.http_port)
 
     # 4) http port free
     if _port_free(a.http_port): ok("http port %d is free"%a.http_port)
