@@ -80,8 +80,8 @@ def ensure_local_conf():
         import shutil
         try:
             shutil.copy(CONF_EXAMPLE, CONF_LOCAL)
-            sys.stderr.write("[*] creado config/local.conf desde ap.conf.example "
-                             "(revisalo: SSID, clave WiFi, IP de gestion)\n")
+            sys.stderr.write("[*] created config/local.conf from ap.conf.example "
+                             "(review it: SSID, WiFi key, management IP)\n")
         except OSError: pass
 
 def load_conf():
@@ -108,7 +108,7 @@ def ensure_ssh_key():
     pub=SSH_KEY+'.pub'
     if os.path.exists(SSH_KEY) and os.path.exists(pub): return True
     os.makedirs(SSH_DIR, exist_ok=True)
-    sys.stderr.write("[*] no hay clave SSH en config/ssh/: generando id_router (ed25519)...\n")
+    sys.stderr.write("[*] no SSH key in config/ssh/: generating id_router (ed25519)...\n")
     try:
         r=subprocess.call(['ssh-keygen','-t','ed25519','-N','','-f',SSH_KEY,'-C','router-mitrastar'],
                           stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT)
@@ -183,13 +183,13 @@ def do_reset(d, mode):
     if mode=='uboot-re':
         d.out("\n[*] reset via U-Boot 're'...\n"); d.send('re')
     elif mode=='watchdog':
-        d.out("\n[*] reset via watchdog (desde OS)...\n")
+        d.out("\n[*] reset via watchdog (from the OS)...\n")
         d.send("(exec 3>/dev/watchdog; sleep 300) & echo WD_ARMED"); time.sleep(1)
     # tras el reset esperaremos el autoboot en ensure_stage
 
 # ---------- navegacion de etapas ----------
 def interrupt_autoboot(d, timeout):
-    d.out("[*] esperando/parando autoboot (ENCIENDE o espera el reset)...\n")
+    d.out("[*] waiting for/stopping autoboot (POWER ON or wait for the reset)...\n")
     t0=time.time()
     while time.time()-t0<timeout:
         d.s.write(b'\x1b\r'); time.sleep(0.03)
@@ -214,7 +214,7 @@ def zhal_to_uboot(d, tries=3):
         idx,_=d.wait(['u-boot #','Application terminated'],10,echo=False)
         if idx==0: return True
         if idx==1 and d.wait('u-boot #',5,echo=False)[0]==0: return True
-    d.out("[!] ATGU no llego a u-boot #\n"); return False
+    d.out("[!] ATGU did not reach u-boot #\n"); return False
 
 def to_uboot(d, interrupt_timeout):
     p=current_prompt(d)
@@ -262,7 +262,7 @@ def _xmodem_send(d, data, nb):
             if a and a[0]==ACK: break
             if a and a[0]==CAN: d.out("[!] CAN\n"); return False
             r+=1
-            if r>20: d.out("[!] reintentos blk %d\n"%blk); return False
+            if r>20: d.out("[!] retries on blk %d\n"%blk); return False
         off+=1024; blk=(blk+1)&0xff; sent+=1
         if sent%256==0 or off>=len(data):
             el=time.time()-t0; d.out("[*] %d/%d  %.1f KiB/s  %.0fs\n"%(sent,nb,off/el/1024 if el else 0,el))
@@ -284,11 +284,11 @@ def load_kernel(d, kernel, fast_baud=0):
     base=getattr(d,'base_baud',115200)
     if fast_baud and int(fast_baud)!=base:
         fb=int(fast_baud)
-        d.out("[*] loadx 0x%08x %d (modo rapido)...\n"%(LOADADDR,fb))
+        d.out("[*] loadx 0x%08x %d (fast mode)...\n"%(LOADADDR,fb))
         d.s.reset_input_buffer(); d.send('loadx 0x%08x %d'%(LOADADDR,fb))
         idx,pre=d.wait(['not supported','press ENTER','Switch baudrate'],6,echo=False)
         if b'not supported' in pre or b'Switch baudrate' not in pre:
-            d.out("[!] U-Boot no acepta baud %d -> fallback 115200\n"%fb)
+            d.out("[!] U-Boot does not accept baud %d -> fallback 115200\n"%fb)
             sync_uboot(d); return load_kernel(d, kernel, 0)
         d.set_bridge_baud(fb)                      # subir puente + PC al baud alto
         got=False; t0=time.time()
@@ -296,30 +296,30 @@ def load_kernel(d, kernel, fast_baud=0):
             d.s.write(b'\r'); d.s.flush(); time.sleep(0.25)
             if CRCCHR in (d.s.read(64) or b''): got=True; break
         if not got:
-            d.out("[!] sin 'C' a %d (el puente no transporta ese baud) -> fallback 115200\n"%fb)
+            d.out("[!] no 'C' at %d (the bridge does not carry that baud) -> fallback 115200\n"%fb)
             for _ in range(3): d.s.write(b'\r'); d.s.flush(); time.sleep(0.1)
             d.s.write(bytes([CAN]*6)); d.s.flush(); time.sleep(0.4)
             d.set_bridge_baud(base)                # el 'loadx' fallido NO corrompe 0x80002000 (XMODEM no empezo)
             if not sync_uboot(d): d.out("[!] no recupere u-boot # tras fallo rapido\n"); return False
             return load_kernel(d, kernel, 0)
-        d.out("[*] 'C' OK a %d. Transfiriendo %d bloques...\n"%(fb,nb))
+        d.out("[*] 'C' OK at %d. Sending %d blocks...\n"%(fb,nb))
         ok=_xmodem_send(d,data,nb)
         d.wait(['press ESC','Switch baudrate to %d'%base],5,echo=False)  # U-Boot pide ESC para volver
         d.set_bridge_baud(base)
         for _ in range(6): d.s.write(b'\x1b'); d.s.flush(); time.sleep(0.12)
-        if not sync_uboot(d): d.out("[!] no volvi a u-boot # tras carga rapida\n"); return False
+        if not sync_uboot(d): d.out("[!] did not return to u-boot # after fast load\n"); return False
         if not ok:
-            d.out("[!] transfer rapida fallo a media -> reintento 115200 (rescribe 0x80002000)\n")
+            d.out("[!] fast transfer failed midway -> retry at 115200 (rewrites 0x80002000)\n")
             return load_kernel(d, kernel, 0)
         return True
     # --- 115200 clasico ---
-    d.out("[*] loadx 0x%08x ; esperando 'C'...\n"%LOADADDR); d.send('loadx 0x%08x'%LOADADDR)
+    d.out("[*] loadx 0x%08x ; waiting for 'C'...\n"%LOADADDR); d.send('loadx 0x%08x'%LOADADDR)
     t0=time.time(); got=False
     while time.time()-t0<60:
         c=d.s.read(1)
         if c and c[0]==CRCCHR: got=True; break
-    if not got: d.out("[!] no llego 'C'\n"); return False
-    d.out("[*] transfiriendo %d bloques (~6-8 min)...\n"%nb)
+    if not got: d.out("[!] 'C' never arrived\n"); return False
+    d.out("[*] sending %d blocks (~6-8 min)...\n"%nb)
     ok=_xmodem_send(d,data,nb)
     d.wait('Total Size',5); d.out("\n")
     return ok
@@ -327,12 +327,12 @@ def load_kernel(d, kernel, fast_baud=0):
 def boot_os(d, kernel, image=1, fast_baud=0):
     if not load_kernel(d, kernel, fast_baud): return False
     # CRITICO: confirmar prompt u-boot # ANTES de mw.b/go (si no, se pierden en un getc de espera)
-    if not sync_uboot(d): d.out("[!] sin prompt u-boot # confirmado; NO mando go\n"); return False
+    if not sync_uboot(d): d.out("[!] no confirmed u-boot # prompt; NOT sending go\n"); return False
     d.send('mw.b 0x%08x %02x 1'%(IMG_FLAG_ADDR,image)); d.wait('u-boot #',3,echo=False)
     d.send('md 0x%08x 4'%LOADADDR); d.wait('u-boot #',3)
     d.out("\n[*] go 0x%08x\n"%LOADADDR); d.send('go 0x%08x'%LOADADDR)
     idx,_=d.wait(['Freeing unused kernel memory','Kernel panic','VFS: Unable'],60)
-    if idx!=0: d.out("\n[!] arranque no llego a shell\n"); return False
+    if idx!=0: d.out("\n[!] boot did not reach a shell\n"); return False
     d.wait('# ',10); d.out("\n[*] === SHELL ROOT ===\n")
     return True
 
@@ -353,7 +353,7 @@ def push_and_run_script(d, text, remote='/tmp/_run.sh', run_wait=12, end='DONE')
 # /dev/pts) ANTES de escribir ningun script en /tmp, si no 'cat > /tmp/x' falla (RO) y nada funciona.
 # Se hace con comandos DIRECTOS cortos (no un script empujado, que necesitaria /tmp ya montado).
 def prep_rootfs(d):
-    d.out("[*] preparando rootfs: /tmp ramfs, /proc, /sys, /dev/pts, modulos base...\n")
+    d.out("[*] preparing rootfs: /tmp ramfs, /proc, /sys, /dev/pts, base modules...\n")
     cmds=[
         "mount | grep -q ' /tmp ' || mount -t ramfs ramfs /tmp",
         "[ -d /tmp/etc ] || cp -a /usr/etc /tmp",
@@ -370,7 +370,7 @@ def prep_rootfs(d):
     for c in cmds:
         d.send(c); d.wait('# ', 8, echo=False)
     d.send("echo PREP_$(mount | grep -c ' /tmp ')"); d.wait('# ', 4)
-    d.out("[*] rootfs listo.\n"); return True
+    d.out("[*] rootfs ready.\n"); return True
 
 # ---------- gestion por LAN (SSH por DEFECTO; telnet opcional) ----------
 # Se aplica DESPUES del perfil: si el perfil hizo bridge, la IP de gestion va en br0 (eth0 ya no
@@ -435,29 +435,30 @@ def serve_ssh_files(host_ip, http_port):
 # ---------- perfiles ----------
 def apply_profile(d, name, cfg=None):
     pdir=os.path.abspath(os.path.join(HERE,'..','profiles',name))
-    if not os.path.isdir(pdir): d.out("[!] perfil no existe: %s\n"%pdir); return False
+    if not os.path.isdir(pdir): d.out("[!] profile does not exist: %s\n"%pdir); return False
     host=os.path.join(pdir,'host.sh'); dev=os.path.join(pdir,'device.sh')
     if os.path.exists(host) and os.path.getsize(host)>0:
-        d.out("[*] host.sh (en tu PC)...\n")
+        d.out("[*] host.sh (on your PC)...\n")
         env=dict(os.environ, PROFILE_DIR=pdir, DEV=d.device)
-        subprocess.Popen(['bash',host], env=env); time.sleep(1.5)
+        try: subprocess.Popen(['bash',host], env=env); time.sleep(1.5)
+        except OSError: d.out("[!] could not run host.sh (no 'bash'? on Windows use WSL/Git Bash)\n")
     if os.path.exists(dev):
-        d.out("[*] device.sh (en el router, via heredoc)...\n")
+        d.out("[*] device.sh (on the router, via heredoc)...\n")
         text=open(dev).read()
-        if cfg is not None:                 # inyecta SSID/clave/canal... desde config/local.conf
+        if cfg is not None:                 # inject SSID/key/channel... from config/local.conf
             text=conf_prelude(cfg)+text
         d.out(push_and_run_script(d, text, '/tmp/profile.sh', run_wait=30))
     return True
 
 # ---------- gestion por LAN (reutilizable: flujo normal y --only-mgmt) ----------
 def run_mgmt(d, a):
-    d.out("[*] gestion por LAN: %s (tras el perfil, sobre br0/eth0)...\n"%a.mgmt)
+    d.out("[*] LAN management: %s (after the profile, on br0/eth0)...\n"%a.mgmt)
     httpd=None
     if a.mgmt=='ssh':
-        ensure_ssh_key()                                   # clon nuevo: genera config/ssh/id_router si falta
-        httpd,ok=serve_ssh_files(a.host_ip, a.http_port)   # el router baja dropbearmulti+clave por http
-        if ok: d.out("[*] http del PC sirviendo en :%d (dropbearmulti+clave).\n"%a.http_port)
-        else:  d.out("[!] AVISO: el http del PC (:%d) NO responde; el router reintentara el wget.\n"%a.http_port)
+        ensure_ssh_key()                                   # fresh clone: generate config/ssh/id_router if missing
+        httpd,ok=serve_ssh_files(a.host_ip, a.http_port)   # the router fetches dropbearmulti+key over http
+        if ok: d.out("[*] PC http serving on :%d (dropbearmulti+key).\n"%a.http_port)
+        else:  d.out("[!] WARNING: PC http (:%d) not responding; the router will retry the wget.\n"%a.http_port)
     scr=setup_mgmt_script(a.mgmt, a.mgmt_ip, a.mgmt_mask, a.mgmt_gw,
                           a.telnet_port, a.ssh_port, a.host_ip, a.http_port)
     out=push_and_run_script(d, scr, '/tmp/mgmt.sh', run_wait=40)
@@ -465,23 +466,147 @@ def run_mgmt(d, a):
     if httpd: httpd.terminate()
     rc=0
     if a.mgmt=='ssh' and 'ERR_MGMT' in out:
-        d.out("\n[!] SSH NO montado: el router no pudo bajar dropbearmulti/clave del http del PC.\n")
-        d.out("[!] Abre el puerto: sudo ufw allow %d/tcp (y comprueba que el PC tiene IP %s).\n"%(a.http_port,a.host_ip))
-        d.out("[!] Luego REINTENTA SOLO la gestion (sin power-cycle ni recargar kernel):\n")
+        d.out("\n[!] SSH NOT started: the router could not fetch dropbearmulti/key from the PC http.\n")
+        d.out("[!] Open the port: sudo ufw allow %d/tcp (and check the PC has IP %s).\n"%(a.http_port,a.host_ip))
+        d.out("[!] Then RETRY only the management (no power-cycle, no kernel reload):\n")
         d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
         rc=5
     elif a.mgmt=='ssh':
-        d.out("\n[*] gestion CIFRADA por LAN: ssh -i config/ssh/id_router -p %d root@%s\n"%(a.ssh_port,a.mgmt_ip))
-        d.out("[*] (requiere el http del PC abierto: sudo ufw allow %d/tcp, y el cable en un puerto LAN)\n"%a.http_port)
+        d.out("\n[*] ENCRYPTED LAN management: ssh -i config/ssh/id_router -p %d root@%s\n"%(a.ssh_port,a.mgmt_ip))
+        d.out("[*] (needs the PC http open: sudo ufw allow %d/tcp, and the cable on a LAN port)\n"%a.http_port)
     elif a.mgmt=='telnet':
-        d.out("\n[*] gestion SIN CIFRAR por LAN: telnet %s %d -> shell root (solo LAN de confianza)\n"%(a.mgmt_ip,a.telnet_port))
+        d.out("\n[*] UNENCRYPTED LAN management: telnet %s %d -> root shell (trusted LAN only)\n"%(a.mgmt_ip,a.telnet_port))
     return rc
 
+# ---------- host preflight (cross-platform: Linux / Windows / macOS), messages in English ----------
+def _which(prog):
+    import shutil; return shutil.which(prog) is not None
+
+def _run_out(cmd):
+    try: return subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode('utf-8','replace')
+    except Exception: return None
+
+def _port_free(port):
+    import socket
+    s=socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(('0.0.0.0', int(port))); return True
+    except OSError: return False
+    finally: s.close()
+
+def _serial_ok(dev):
+    # True if the serial port can be opened right now (works on POSIX and on Windows COM ports).
+    try: import serial
+    except ImportError: return None
+    try:
+        s=serial.Serial(); s.port=dev; s.baudrate=115200; s.timeout=0.2
+        s.dtr=False; s.rts=False; s.open(); s.close(); return True
+    except Exception: return False
+
+def preflight(a, fix):
+    # Check (and with fix, repair where possible) the HOST requirements. Never touches the router.
+    import platform
+    osname=platform.system()   # 'Linux' | 'Windows' | 'Darwin'
+    cnt={'ok':0,'warn':0,'fail':0}
+    def ok(m):   cnt['ok']+=1;   print("  [ OK ] "+m)
+    def wr(m):   cnt['warn']+=1; print("  [WARN] "+m)
+    def bad(m):  cnt['fail']+=1; print("  [FAIL] "+m)
+    def hint(m): print("         fix: "+m)
+    def dofix(cmd):
+        print("  >> "+' '.join(cmd))
+        try: return subprocess.call(cmd)==0
+        except OSError: return False
+
+    print("== host preflight == os=%s dev=%s http=%d host-ip=%s fix=%s"
+          %(osname, a.device, a.http_port, a.host_ip, fix))
+
+    # 1) python3 + pyserial
+    try:
+        import serial; ok("python3 + pyserial")
+    except ImportError:
+        bad("missing python module 'pyserial'")
+        hint("pip install pyserial   (Debian/Ubuntu: sudo apt install python3-serial)")
+        if fix: dofix([sys.executable,'-m','pip','install','pyserial'])
+
+    # 2) serial port
+    so=_serial_ok(a.device)
+    if so is True: ok("serial port %s can be opened"%a.device)
+    elif so is None: wr("cannot test serial %s without pyserial"%a.device)
+    else:
+        if osname=='Windows':
+            bad("cannot open serial %s (adapter plugged in? check Device Manager for the COMx number)"%a.device)
+            hint("pass the right port, e.g.  python tools\\router.py COM3 --setup")
+        else:
+            bad("cannot open serial %s (missing, or no permission)"%a.device)
+            if osname=='Linux':
+                u=os.environ.get('USER') or os.environ.get('LOGNAME') or ''
+                hint("sudo usermod -aG dialout %s   (permanent; re-login)"%(u or '$USER'))
+                hint("sudo chmod 666 %s   (immediate; reverts on replug)"%a.device)
+                if fix:
+                    if u: dofix(['sudo','usermod','-aG','dialout',u])
+                    dofix(['sudo','chmod','666',a.device])
+                    if _serial_ok(a.device) is True: ok("serial %s is now openable"%a.device)
+            else:
+                hint("check the adapter and the serial port argument")
+
+    # 3) firewall (Linux ufw only; warn on Windows/mac)
+    if osname=='Linux' and _which('ufw'):
+        st=_run_out(['sudo','-n','ufw','status'])
+        if st is None:
+            wr("cannot read 'ufw status' without sudo; if ufw is active, open %d/tcp"%a.http_port)
+            hint("sudo ufw allow %d/tcp"%a.http_port)
+            if fix: dofix(['sudo','ufw','allow','%d/tcp'%a.http_port])
+        elif 'Status: active' in st:
+            import re as _re
+            if _re.search(r'(^|\s)%d(/tcp)?(\s|$).*ALLOW'%a.http_port, st, _re.M):
+                ok("ufw active and %d/tcp ALLOWED"%a.http_port)
+            else:
+                bad("ufw ACTIVE and %d/tcp NOT allowed (router would fail to fetch dropbearmulti)"%a.http_port)
+                hint("sudo ufw allow %d/tcp"%a.http_port)
+                if fix: dofix(['sudo','ufw','allow','%d/tcp'%a.http_port])
+        else:
+            ok("ufw installed but INACTIVE (not blocking %d)"%a.http_port)
+    elif osname=='Windows':
+        wr("Windows Firewall may block the PC http server on %d; allow Python if prompted, or add a rule"%a.http_port)
+        hint('netsh advfirewall firewall add rule name="router-http" dir=in action=allow protocol=TCP localport=%d'%a.http_port)
+    else:
+        ok("no ufw (no host firewall blocking %d)"%a.http_port)
+
+    # 4) http port free
+    if _port_free(a.http_port): ok("http port %d is free"%a.http_port)
+    else: wr("something is listening on %d (router.py starts its own http; may clash)"%a.http_port)
+
+    # 5) host IP (the one the router uses for its wget)
+    if a.host_ip: ok("host IP (for the router's wget) = %s"%a.host_ip)
+    else: wr("could not auto-detect the host IP; pass --host-ip <PC IP on the router LAN>")
+
+    # 6) required files (+ generate the SSH key on --fix)
+    def chk(rel, desc):
+        p=os.path.join(ROOT, rel)
+        if os.path.exists(p) and os.path.getsize(p)>0: ok("file "+rel)
+        else: bad("missing/empty: %s (%s)"%(rel,desc))
+    chk('uboot_re/kernel_patched.bin','patched kernel, init=/bin/sh')
+    chk('profiles/ssh-lan/files/dropbearmulti','static MIPS dropbear (SSH)')
+    if os.path.exists(SSH_KEY) and os.path.exists(SSH_KEY+'.pub'):
+        ok("SSH key config/ssh/id_router(.pub)")
+    elif fix:
+        if ensure_ssh_key(): ok("SSH key generated (config/ssh/id_router)")
+        else: bad("could not generate the SSH key (is ssh-keygen installed?)")
+    else:
+        bad("missing SSH key config/ssh/id_router (generated with --fix, or by router.py at boot)")
+        hint('ssh-keygen -t ed25519 -N "" -f config/ssh/id_router -C router-mitrastar')
+
+    print("-- summary: %d OK, %d warn, %d fail --"%(cnt['ok'],cnt['warn'],cnt['fail']))
+    if cnt['fail'] and not fix:
+        print("   re-run with --fix to repair what can be fixed automatically.")
+    return 1 if cnt['fail'] else 0
+
 def main():
-    cfg=load_conf()   # config/local.conf > ap.conf.example > CONF_DEFAULTS (portable en clon nuevo)
+    cfg=load_conf()   # config/local.conf > ap.conf.example > CONF_DEFAULTS (portable in a fresh clone)
     ap=argparse.ArgumentParser()
     ap.add_argument('device', nargs='?', default=cfg.get('SERIAL_DEV','/dev/ttyUSB0'),
-                    help='puerto serie (por defecto SERIAL_DEV de config/local.conf: %s)'%cfg.get('SERIAL_DEV','/dev/ttyUSB0'))
+                    help='serial port (default SERIAL_DEV from config/local.conf: %s)'%cfg.get('SERIAL_DEV','/dev/ttyUSB0'))
     ap.add_argument('--stage', choices=['hal','uboot','os-raw','os-base','os-config'], default='os-raw')
     ap.add_argument('--profile', default=None)
     ap.add_argument('--reset', choices=['none','watchdog','uboot-re'], default='none')
@@ -489,60 +614,54 @@ def main():
     ap.add_argument('--image', type=int, default=1)
     ap.add_argument('--log', default=None)
     ap.add_argument('--interrupt-timeout', type=float, default=120)
-    ap.add_argument('--baud', type=int, default=115200, help='baud de la consola serie (normalmente 115200)')
+    ap.add_argument('--baud', type=int, default=115200, help='serial console baud (normally 115200)')
     ap.add_argument('--fast-baud', type=int, default=0, dest='fast_baud',
-                    help='baud alto para la transferencia loadx (0=off). U-Boot lo acepta, pero el puente '
-                         'ESP32+CH340 NO pasa de 115200 (cae a 115200). Util con un FTDI/CP2102 3.3V directo.')
+                    help='high baud for the loadx transfer (0=off). U-Boot accepts it, but the ESP32+CH340 '
+                         'bridge will not go past 115200 (falls back to 115200). Useful with a direct FTDI/CP2102 3.3V.')
     # os-base (gestion por LAN) — defaults desde config/local.conf:
-    ap.add_argument('--mgmt-ip', default=cfg['MGMT_IP'], help='IP de gestion en br0/eth0 (FUERA del pool DHCP)')
+    ap.add_argument('--mgmt-ip', default=cfg['MGMT_IP'], help='management IP on br0/eth0 (OUTSIDE the DHCP pool)')
     ap.add_argument('--mgmt-mask', default=cfg['MGMT_MASK'])
-    ap.add_argument('--mgmt-gw', default=cfg['MGMT_GW'], help="gw para internet del equipo ('' para omitir)")
+    ap.add_argument('--mgmt-gw', default=cfg['MGMT_GW'], help="gateway for the device's internet ('' to skip)")
     ap.add_argument('--mgmt', choices=['ssh','telnet','none'], default='ssh',
-                    help='shell de gestion por LAN. DEFECTO=ssh (cifrado). telnet=sin cifrar.')
-    ap.add_argument('--telnet', action='store_true', help='atajo de --mgmt telnet (shell sin cifrar)')
-    ap.add_argument('--telnet-port', type=int, default=int(cfg['TELNET_PORT']), help='puerto de utelnetd (si --mgmt telnet)')
-    ap.add_argument('--ssh-port', type=int, default=2222, help='puerto de dropbear (si --mgmt ssh)')
-    ap.add_argument('--host-ip', default=None, help='IP del PC que sirve dropbearmulti+clave por http '
-                    '(por defecto se AUTODETECTA hacia el gateway; portable en cualquier PC)')
-    ap.add_argument('--http-port', type=int, default=8080, help='puerto http del PC')
+                    help='LAN management shell. DEFAULT=ssh (encrypted). telnet=unencrypted.')
+    ap.add_argument('--telnet', action='store_true', help='shortcut for --mgmt telnet (unencrypted shell)')
+    ap.add_argument('--telnet-port', type=int, default=int(cfg['TELNET_PORT']), help='utelnetd port (if --mgmt telnet)')
+    ap.add_argument('--ssh-port', type=int, default=2222, help='dropbear port (if --mgmt ssh)')
+    ap.add_argument('--host-ip', default=None, help='PC IP that serves dropbearmulti+key over http '
+                    '(AUTO-DETECTED toward the gateway by default; portable on any PC)')
+    ap.add_argument('--http-port', type=int, default=8080, help='PC http port')
     ap.add_argument('--with-base', action='store_true',
-                    help='(obsoleto/no-op: os-config ya monta prep_rootfs+gestion siempre)')
+                    help='(obsolete/no-op: os-config always mounts prep_rootfs+management)')
     ap.add_argument('--only-mgmt', action='store_true', dest='only_mgmt',
-                    help='NO arranca ni carga kernel: sobre el shell root YA vivo, repite SOLO la gestion '
-                         '(IP br0/eth0 + ssh/telnet). Util si el wget del http fallo (abre el 8080 y reintenta).')
+                    help='does NOT boot or load the kernel: on the ALREADY-live root shell, repeat ONLY the management '
+                         '(IP br0/eth0 + ssh/telnet). Handy if the http wget failed (open 8080 and retry).')
     ap.add_argument('--check', action='store_true',
-                    help='verifica los REQUISITOS del PC (serie, pyserial, ufw %d, IP, ficheros) y sale. '
-                         'No toca el router. Con --fix ademas los arregla con sudo.'%8080)
+                    help='check the HOST requirements (serial, pyserial, ufw %d, IP, files) and exit. '
+                         'Does not touch the router. With --fix it also repairs them (sudo).'%8080)
     ap.add_argument('--fix', action='store_true',
-                    help='con --check: ARREGLA con sudo lo que falte (ufw allow, grupo dialout, etc).')
+                    help='with --check: REPAIR missing bits with sudo (ufw allow, dialout group, etc).')
     ap.add_argument('--setup', action='store_true',
-                    help='TODO EN UNO: check+fix del PC (sudo) y luego carga el perfil por defecto '
-                         '(os-config). Equivale a: --check --fix  +  --stage os-config --profile ap-extender. '
-                         'Las etapas manuales siguen disponibles por separado.')
+                    help='ALL-IN-ONE: host check+fix (sudo) then load the default profile '
+                         '(os-config). Same as: --check --fix  +  --stage os-config --profile ap-extender. '
+                         'The manual stages remain available separately.')
     a=ap.parse_args()
-    if a.telnet: a.mgmt='telnet'   # el atajo gana
-    if a.host_ip is None:          # autodetectar la IP del PC hacia el gateway (portable)
+    if a.telnet: a.mgmt='telnet'   # the shortcut wins
+    if a.host_ip is None:          # auto-detect the PC IP toward the gateway (portable on any PC)
         a.host_ip=detect_host_ip(a.mgmt_gw)
 
-    def run_preflight(fix):
-        pf=os.path.join(HERE,'preflight.sh')
-        cmd=['bash',pf,'--dev',a.device,'--http-port',str(a.http_port),'--host-ip',a.host_ip]
-        if fix: cmd.append('--fix')
-        return subprocess.call(cmd)
+    if a.check:   # HOST preflight (does not open the serial port; does not touch the router) and EXIT
+        return preflight(a, a.fix)
 
-    if a.check:   # preflight del HOST (no abre el puerto serie; no toca el router) y SALE
-        return run_preflight(a.fix)
-
-    if a.setup:   # un solo comando: check+fix y, si todo OK, continuar a la carga por defecto
-        sys.stderr.write("[*] --setup: comprobando y arreglando requisitos del PC (sudo si hace falta)...\n")
-        pf_rc=run_preflight(True)
+    if a.setup:   # one command: check+fix and, if all OK, continue to the default load
+        sys.stderr.write("[*] --setup: checking and fixing host requirements (sudo if needed)...\n")
+        pf_rc=preflight(a, True)
         if pf_rc!=0:
-            sys.stderr.write("[!] el preflight reporto fallos (rc=%d). Corrigelos y reintenta "
+            sys.stderr.write("[!] preflight reported failures (rc=%d). Fix them and re-run "
                              "'python3 tools/router.py --setup'.\n"%pf_rc)
             return pf_rc
-        if a.stage=='os-raw': a.stage='os-config'     # --setup implica os-config (perfil completo)
-        if not a.profile: a.profile='ap-extender'      # perfil por defecto (sobrescribible con --profile)
-        sys.stderr.write("[*] --setup: requisitos OK -> cargando stage=%s profile=%s\n"%(a.stage,a.profile))
+        if a.stage=='os-raw': a.stage='os-config'      # --setup implies os-config (full profile)
+        if not a.profile: a.profile='ap-extender'      # default profile (override with --profile)
+        sys.stderr.write("[*] --setup: requirements OK -> loading stage=%s profile=%s\n"%(a.stage,a.profile))
 
     d=Dev(a.device, a.log, a.baud)
     rc=0
@@ -551,10 +670,10 @@ def main():
             # sobre el shell root YA vivo: confirmar '# ', asegurar /tmp, y repetir SOLO la gestion.
             d.s.reset_input_buffer(); d.send('')
             if d.wait('# ',4,echo=False)[0]!=0:
-                d.out("[!] no veo el shell root '# ' en la serie (¿el router esta en Linux arrancado?).\n"); return 2
+                d.out("[!] cannot see the root shell '# ' on serial (is the router booted into Linux?).\n"); return 2
             d.send("mount | grep -q ' /tmp ' || mount -t ramfs ramfs /tmp"); d.wait('# ',6,echo=False)
             rc=run_mgmt(d, a)
-            d.out("\n[*] hecho (solo gestion).\n"); return rc
+            d.out("\n[*] done (management only).\n"); return rc
 
         if a.reset!='none':
             do_reset(d, a.reset)
@@ -566,10 +685,10 @@ def main():
 
         if a.stage=='hal':
             if a.reset=='none' and not to_hal(d,a.interrupt_timeout): rc=2
-            else: d.out("\n[*] etapa HAL (ZHAL>) lista.\n")
+            else: d.out("\n[*] HAL stage (ZHAL>) ready.\n")
         elif a.stage=='uboot':
             if not to_uboot(d,a.interrupt_timeout): rc=2
-            else: d.out("\n[*] etapa U-Boot (u-boot #) lista.\n")
+            else: d.out("\n[*] U-Boot stage (u-boot #) ready.\n")
         elif a.stage in ('os-raw','os-base','os-config'):
             if not to_uboot(d,a.interrupt_timeout): return 2
             if not boot_os(d,a.kernel,a.image,a.fast_baud): return 3
@@ -578,12 +697,12 @@ def main():
                 prep_rootfs(d)
             # 2) aplicar el perfil (p.ej. ap-extender: bridge+WiFi) ANTES de la gestion
             if a.stage=='os-config':
-                if not a.profile: d.out("[!] --stage os-config requiere --profile\n"); rc=4
+                if not a.profile: d.out("[!] --stage os-config requires --profile\n"); rc=4
                 else: apply_profile(d,a.profile,cfg)
             # 3) gestion por LAN (SSH de serie; telnet opcional) DESPUES del perfil -> IP en br0/eth0
             if a.stage in ('os-base','os-config') and rc==0:
                 rc=run_mgmt(d, a)
-        d.out("\n[*] hecho. Conecta tu terminal si quieres: picocom -b 115200 %s\n"%a.device)
+        d.out("\n[*] done. Attach your terminal if you want: picocom -b 115200 %s\n"%a.device)
     finally:
         d.close()
     return rc

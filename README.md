@@ -1,87 +1,103 @@
-# ROUTER_MISTRASTAR — MitraStar HGU de Movistar → punto de acceso WiFi
+> 🌐 English (this document) · **Español:** [README.es.md](README.es.md)
 
-Convierte un **MitraStar HGU de Movistar** (ZyXEL P660HN-T1A rebrand, SoC RT63368) en un
-**punto de acceso / extensor WiFi puenteado** a tu LAN por cable. Todo corre **en RAM**
-(no se escribe flash): cada arranque se hace desde el PC por el puerto serie UART.
+# ROUTER_MISTRASTAR — Movistar MitraStar HGU → Wi-Fi access point
 
-> Requiere los jumpers de **UART debug** soldados (ttyS0, 115200 8N1) y un adaptador
-> USB‑UART 3.3V (o el puente ESP32 de `ESP32_ADAPTER/`) en `/dev/ttyUSB0`.
+Turn a **Movistar MitraStar HGU** (ZyXEL P660HN-T1A rebrand, RT63368 SoC) into a **bridged
+Wi-Fi access point / extender** for your LAN over cable. Everything runs **in RAM** (nothing
+is written to flash): each boot is driven from your PC over the serial UART.
 
-## Arranque rápido (un comando)
+> Requires the **UART debug** jumpers soldered (ttyS0, 115200 8N1) and a 3.3V USB-UART adapter
+> (or the ESP32 bridge in `ESP32_ADAPTER/`) on `/dev/ttyUSB0` (Linux/macOS) or `COMx` (Windows).
 
-En un PC Linux recién clonado:
+## Quick start (one command)
+
+On a freshly cloned machine:
 
 ```bash
-git clone <tu-repo> && cd ROUTER_MISTRASTAR
-python3 tools/router.py --setup          # pedirá sudo para arreglar permisos/firewall
+git clone <your-repo> && cd mitrastar-ap-unlock
+python3 tools/router.py --setup          # will ask for sudo to fix permissions/firewall (Linux)
 ```
 
-`--setup` hace **todo**: comprueba y arregla los requisitos del PC (pyserial, permiso del
-puerto serie, firewall), autodetecta la IP del PC, genera tu clave SSH si no existe, y carga
-el perfil por defecto (`ap-extender`) de frío hasta dejar el AP WiFi + SSH de gestión.
-Tarda ~8 min (la carga del kernel por serie es lenta pero fiable).
+`--setup` does **everything**: checks and fixes the host requirements (pyserial, serial-port
+permission, firewall), auto-detects the PC IP, generates your SSH key if missing, and loads the
+default profile (`ap-extender`) from cold until the Wi-Fi AP + SSH management are up. Takes ~8 min
+(loading the kernel over serial is slow but reliable).
 
-Al terminar, conéctate por LAN:
+When it finishes, connect over the LAN:
 ```bash
 ssh -i config/ssh/id_router -p 2222 root@192.168.1.250
 ```
 
-## Personalización (fácil de modificar)
+## Supported operating systems
 
-Toda la configuración vive en **`config/local.conf`** (se autocrea desde `config/ap.conf.example`
-en el primer arranque; está en `.gitignore`, es *tuyo*). Edita ahí SSID, clave WiFi, canal,
-ancho de banda, potencia, IP de gestión, etc. — los scripts leen de ahí, no hay nada hardcodeado:
+Cross-platform (the host-side checks are pure Python; nothing depends on `bash`):
+
+| OS | Serial port | Notes |
+|----|-------------|-------|
+| **Linux** | `/dev/ttyUSB0` | `--setup`/`--fix` use `sudo` for the `dialout` group, `chmod` and `ufw`. |
+| **Windows 10/11** | `COM3`, `COM4`… | Needs Python + `pip install pyserial`, built-in OpenSSH (`ssh-keygen`), and Git. Pass the COM port: `python tools\router.py COM3 --setup`. Allow Python through Windows Firewall if prompted. |
+| **macOS** | `/dev/tty.usbserial-*` | Like Linux without `ufw`/`dialout`. |
+
+Requirements on any OS: **Python 3**, **pyserial** (`pip install pyserial`), **ssh-keygen**
+(OpenSSH) and an SSH client to connect.
+
+## Customization (easy to modify)
+
+All configuration lives in **`config/local.conf`** (auto-created from `config/ap.conf.example`
+on first run; it is in `.gitignore`, it is *yours*). Edit the SSID, Wi-Fi key, channel, bandwidth,
+TX power, management IP, etc. there — nothing is hardcoded; the scripts read from it:
 
 ```bash
 nano config/local.conf     # WIFI_SSID, WIFI_PSK, WIFI_CHANNEL, MGMT_IP, SERIAL_DEV...
 python3 tools/router.py --setup
 ```
 
-- **Puerto serie:** si no es `/dev/ttyUSB0`, cámbialo en `SERIAL_DEV` o pásalo: `router.py /dev/ttyACM0 --setup`.
-- **IP del PC (host-ip):** se **autodetecta** hacia el gateway; portable en cualquier equipo/red.
-- **Clave WiFi:** cambia `WIFI_PSK` por una fuerte (≥12 car.). WPA2‑AES; WPA3/PMF no lo soporta el driver.
+- **Serial port:** if it is not `/dev/ttyUSB0`, change `SERIAL_DEV` or pass it: `router.py /dev/ttyACM0 --setup` (Windows: `COM3`).
+- **Host IP:** **auto-detected** toward the gateway; portable on any machine/network.
+- **Wi-Fi key:** change `WIFI_PSK` to a strong one (≥12 chars). WPA2-AES; WPA3/PMF is not supported by the driver.
 
-## Por etapas (manual)
+## Step by step (manual)
 
-El mismo `router.py` permite hacerlo paso a paso, y elegir **qué perfil** cargar:
+The same `router.py` lets you do it one step at a time and pick **which profile** to load:
 
 ```bash
-python3 tools/router.py --check              # 1) solo comprobar requisitos del PC
-python3 tools/router.py --check --fix        # 2) arreglarlos con sudo
-python3 tools/router.py --check              # 3) re-comprobar (debe salir todo OK)
-# 4) cargar un perfil:
-python3 tools/router.py --stage os-config --profile ap-extender   # el de por defecto
-python3 tools/router.py --stage os-config --profile <otro>        # uno tuyo distribuido en profiles/
+python3 tools/router.py --check              # 1) only check host requirements (cross-platform)
+python3 tools/router.py --check --fix        # 2) fix them (sudo on Linux)
+python3 tools/router.py --check              # 3) re-check (should be all OK)
+# 4) load a profile:
+python3 tools/router.py --stage os-config --profile ap-extender   # the default one
+python3 tools/router.py --stage os-config --profile <other>       # one you ship in profiles/
 ```
 
-Otras etapas: `--stage uboot` (deja en `u-boot #`), `--stage os-raw` (shell sin configurar),
-`--stage os-base` (shell + gestión por LAN, sin perfil). Gestión por telnet en vez de SSH: `--telnet`.
-Si el SSH no montó por el firewall, reintenta sin recargar el kernel: `python3 tools/router.py --only-mgmt`.
+Other stages: `--stage uboot` (leaves it at `u-boot #`), `--stage os-raw` (unconfigured shell),
+`--stage os-base` (shell + LAN management, no profile). Management over telnet instead of SSH: `--telnet`.
+If SSH did not come up because of a firewall, retry without reloading the kernel: `python3 tools/router.py --only-mgmt`.
 
-## Crear tu propio perfil
+## Create your own profile
 
-Un perfil es configuración como código en `profiles/<nombre>/`:
+A profile is configuration-as-code under `profiles/<name>/`:
 
 ```
-profiles/<nombre>/
-  device.sh   # comandos que se ejecutan EN EL ROUTER (por serie). Puede usar ${WIFI_SSID}, etc.
-  host.sh     # (opcional) se ejecuta en tu PC antes (p.ej. servir binarios por HTTP)
-  files/      # binarios/configs que el router baja por LAN (wget)
+profiles/<name>/
+  device.sh   # commands run ON THE ROUTER (over serial). May use ${WIFI_SSID}, etc.
+  host.sh     # (optional) runs on your PC first (e.g. serve binaries over HTTP)
+  files/      # binaries/configs the router fetches over LAN (wget)
   README.md
 ```
 
-`router.py` **inyecta** las variables `WIFI_*` de `config/local.conf` al `device.sh` antes de
-ejecutarlo, así que tu perfil puede referirse a `${WIFI_SSID}`, `${WIFI_PSK}`, `${WIFI_CHANNEL}`…
-con valores por defecto (`: ${WIFI_SSID:=...}`) para que también funcione a mano. Cárgalo con
-`--profile <nombre>`.
+`router.py` **injects** the `WIFI_*` variables from `config/local.conf` into `device.sh` before
+running it, so your profile can refer to `${WIFI_SSID}`, `${WIFI_PSK}`, `${WIFI_CHANNEL}`… with
+default values (`: ${WIFI_SSID:=...}`) so it also works when run by hand. Load it with `--profile <name>`.
 
-## Documentación
+## Documentation
 
-- `docs/` — análisis del hardware, U‑Boot, sistema, acceso, automatización, velocidades.
-- `INFORME_01_ANALISIS.md`, `INFORME_02_VERIFICACION.md` — cómo se desbloqueó.
-- `docs/05_ESTADO_Y_PLAN.md` — estado actual y plan por fases.
+- `docs/` — hardware analysis, U-Boot, system, access, automation, speeds (in Spanish).
+- `INFORME_01_ANALISIS.md`, `INFORME_02_VERIFICACION.md` — how it was unlocked (in Spanish).
+- `docs/05_ESTADO_Y_PLAN.md` — current status and phased plan.
+- `README.es.md` — this README in Spanish.
 
-## Aviso
+## Disclaimer
 
-Proyecto sobre hardware **propio**. Subir la potencia de TX por encima del límite legal (`WIFI_TXPOWER`,
-`CountryCode`) puede ser ilegal. Nada escribe flash: un apagón borra todo y hay que recargar desde el PC.
+Project on **your own** hardware. Raising TX power above the legal limit (`WIFI_TXPOWER`,
+`CountryCode`) may be illegal. Nothing is written to flash: a power loss wipes everything and you
+reload from the PC.
