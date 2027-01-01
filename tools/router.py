@@ -448,7 +448,8 @@ def setup_mgmt_script(mgmt, mgmt_ip, mask, gw, telnet_port=23, ssh_port=2222,
             'if [ ! -s /tmp/dropbearmulti ] || [ ! -s /tmp/root/.ssh/authorized_keys ]; then echo "ERR_MGMT: empty wget from %s -> open the PC http port on its firewall and retry; dropbear NOT started"; echo DONE; exit 0; fi'%base,
             '[ -s /tmp/db_ed25519 ] || /tmp/dropbearmulti dropbearkey -t ed25519 -f /tmp/db_ed25519 >/dev/null 2>&1',
             'killall dropbearmulti 2>/dev/null; sleep 1',
-            '/tmp/dropbearmulti dropbear -p %d -r /tmp/db_ed25519 -E -P /tmp/dropbear.pid 2>/tmp/dropbear.log &'%int(ssh_port),
+            # -s: desactiva el login por contrasena -> SOLO clave publica (endurecido)
+            '/tmp/dropbearmulti dropbear -s -p %d -r /tmp/db_ed25519 -E -P /tmp/dropbear.pid 2>/tmp/dropbear.log &'%int(ssh_port),
             'sleep 2','echo DONE','ifconfig $IF | head -2','netstat -lnt | grep :%d'%int(ssh_port)]
     elif mgmt=='telnet':
         L+=['echo MGMT_TELNET','killall utelnetd 2>/dev/null',
