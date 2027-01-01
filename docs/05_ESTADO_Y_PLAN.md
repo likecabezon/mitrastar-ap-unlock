@@ -42,21 +42,20 @@ re-cargar con `router.py` (~8 min de kernel por serie).
 - [ ] (Opcional) Confirmar `--stage os-base` end-to-end tras `git clone` en **otro PC** (pendiente de
       la prueba real: push a GitHub + clonar en otra máquina).
 
-### Fase 2 — configuración CUSTOM del WiFi (foco principal)  → en `profiles/ap-extender`
-Todo son campos de **`/etc/Wireless/RT2860AP/RT2860AP0.dat`** (aplicar ANTES del `insmod rt3593ap.ko`,
-o recargar con rmmod+insmod). **Verificar cada clave contra ESTE driver** (`strings rt3593ap.ko`) antes de usarla.
-- [ ] **Potencia de TX (↑, el usuario la necesita):** `TxPower=100` (porcentaje). Posibles claves por-chain
-      `TxPower`/`TxFixedMcs`; el tope real lo marca `CountryCode`/`CountryRegion` (reglamentario).
-      ⚠️ Subir TX por encima del límite legal de ES puede ser ilegal/ilegalizar interferencias — decidir.
-- [ ] **Más ancho de banda (BW):** `HT_BW=1` (40 MHz en vez de 20) + `HT_EXTCHA` (canal de extensión),
-      `HT_GI=1` (short GI), `HT_MCS=33`/auto. En 2.4 GHz 40 MHz necesita 2 canales libres (elegir canal
-      1+ext arriba, o 11+ext abajo). Revisar también `VHT_BW` (no aplica en 2.4). Mirar `WmmCapable=1`.
-- [ ] **Canal óptimo:** escanear entorno (menos congestión que el 1 si hace falta). `AutoChannelSelect`.
-- [ ] **Seguridad:** ya WPA2-AES. Endurecer: `WscConfMode=0` (WPS off), valorar `HideSSID=1`,
-      ACL por MAC (`AccessPolicy1`/`AccessControlList1`), rotación de clave (`RekeyInterval`).
-      Cambiar la password temporal `12345678` por una fuerte. ¿WPA3/PMF? casi seguro NO soportado por este driver.
-- [ ] Reaplicar en caliente: quitar `ra0` del bridge → `ifconfig ra0 down` → `rmmod rt3593ap` →
-      editar AP0.dat → `insmod rt3593ap.ko` → `ifconfig ra0 up` → re-add a `br0` (ver wifi_cfg.sh / README del perfil).
+### Fase 2 — configuración CUSTOM del WiFi  → `config/local.conf` + `tools/wifi_apply.py` (2027-01-01)
+Flujo: editar `config/local.conf` → `python3 tools/wifi_apply.py` (en caliente, por SSH). También
+`--dry`, `--status` (clientes) y `--scan` (ocupación por canal).
+- [x] **Potencia TX:** `TxPower=100`, el máximo que permite esta clave. No se fuerza más (límite legal ES).
+- [x] **Ancho de banda:** 40 MHz + short GI + WMM; cliente verificado a 40M/MCS7/SGI (tope del chip, 1 stream).
+- [x] **Canal:** `WIFI_CHANNEL="auto"`: el router mide (4 barridos) y elige canal + extensión en cada arranque y en
+      cada `wifi_apply.py`. No vuelve a medir solo mientras funciona: repetir `--apply` si cambia el entorno.
+- [x] **Arranque en frío validado** (2027-01-01): power-cycle → AP con canal auto + SSH. Corregida una carrera en
+      `push_and_run_script` que cerraba el http antes de que el router bajara dropbear.
+- [x] **Seguridad:** WPS off, rotación de clave de grupo cada hora (`WIFI_REKEY`).
+- [ ] **Cambiar la clave `12345678`** por una fuerte (`WIFI_PSK`): la elige el usuario; desconecta a todos los equipos.
+- [ ] Opcional, sin probar en vivo: `WIFI_HIDESSID`, filtro MAC (`WIFI_ACL_POLICY`/`WIFI_ACL_LIST`).
+- [ ] Medir throughput real con el canal automático (referencia en canal 11: 66 bajada / 50 subida).
+- WPA3: no soportado por este driver.
 
 ### Fase 3 — (posterior) SSH real
 El `ssh` moderno del PC probablemente tampoco negociaría con ese dropbear viejo (algoritmos legados

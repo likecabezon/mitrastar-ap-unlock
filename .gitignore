@@ -36,3 +36,4 @@ profiles/ssh-lan/files/*.tmp
 # scripts generados y servidos al router por http (efimeros)
 profiles/ssh-lan/files/*.gen.sh
 profiles/ssh-lan/files/_push*
+profiles/ap-extender/*.gen.sh

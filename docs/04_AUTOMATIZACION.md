@@ -24,13 +24,13 @@ python3 tools/router.py /dev/ttyUSB0 --stage {hal|uboot|os-raw|os-config} \
 | Valor | Qué hace |
 |---|---|
 | `none` | usa el estado actual (detecta el prompt) |
-| `watchdog` | desde el OS: arma `/dev/watchdog` y deja de alimentarlo → reset en pocos s |
+| `watchdog` | **NO funciona** con `init=/bin/sh` (reconfirmado 2027-01-01): hay que cortar la corriente. Ver docs/07 §3 |
 | `uboot-re` | desde `u-boot #`: comando `re` |
 
 El autoboot se interrumpe solo con `ESC`+`CR` (verificado). La consola vuelve a 115200 tras resetear.
 
 ### Navegación entre etapas (implementado en `router.py`)
-- OS→HAL/U-Boot: requiere reset (watchdog) + interrumpir autoboot.
+- OS→HAL/U-Boot: requiere power-cycle físico (lanzar antes `router.py`, que queda a la espera) + interrumpir autoboot.
 - ZHAL>→u-boot #: `ATGU`.
 - u-boot #→OS: `loadx` kernel + `mw.b 0x80001fff <img>` + `go 0x80002000`.
 

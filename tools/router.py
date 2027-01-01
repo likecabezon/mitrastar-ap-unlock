@@ -29,13 +29,13 @@ PERFILES (--profile NAME)  en  profiles/NAME/ :
 
 RESET (--reset): como volver a frio antes de empezar
   none       (defecto) usa el estado actual
-  watchdog   desde el OS: arma /dev/watchdog y deja de alimentarlo -> reset
+  watchdog   NO funciona con init=/bin/sh (docs/07 §3): lanza router.py y corta la corriente a mano
   uboot-re   si estas en u-boot #, ejecuta 're'
 
 Ejemplos:
   python3 router.py /dev/ttyUSB0 --stage uboot
   python3 router.py /dev/ttyUSB0 --stage os-raw
-  python3 router.py /dev/ttyUSB0 --stage os-config --profile ap-bridge --reset watchdog
+  python3 router.py /dev/ttyUSB0 --stage os-config --profile ap-extender   # y dar corriente
 """
 import sys, os, time, argparse, subprocess, random, struct
 
@@ -65,6 +65,7 @@ CONF_DEFAULTS={
     'WIFI_CHANNEL':'11','WIFI_HT_BW':'1','WIFI_HT_EXTCHA':'0','WIFI_HT_GI':'1',
     'WIFI_HT_MCS':'33','WIFI_BSSCOEX':'0','WIFI_WMM':'1','WIFI_TXBURST':'1',
     'WIFI_TXPOWER':'100','WIFI_HIDESSID':'0','WIFI_WPS':'0',
+    'WIFI_REKEY':'3600','WIFI_ACL_POLICY':'0','WIFI_ACL_LIST':'',
     'MGMT_IP':'192.168.1.250','MGMT_MASK':'255.255.255.0','MGMT_GW':'192.168.1.1',
     'TELNET_PORT':'23','SERIAL_DEV':'/dev/ttyUSB0','SERIAL_BAUD':'115200',
 }
@@ -77,7 +78,10 @@ def _parse_conf(path):
                 ln=ln.strip()
                 if not ln or ln.startswith('#') or '=' not in ln: continue
                 k,v=ln.split('=',1)
-                v=v.split('#',1)[0].strip().strip('"').strip("'")
+                v=v.strip()
+                if v[:1] in ('"',"'") and v.find(v[0],1)>0:
+                    v=v[1:v.find(v[0],1)]           # entrecomillado: un '#' dentro es parte del valor
+                else: v=v.split('#',1)[0].strip()
                 cfg[k.strip()]=v
     except OSError: pass
     return cfg
@@ -159,7 +163,8 @@ def conf_prelude(cfg):
     # config (SSID/clave/canal/...) salga de config/local.conf y NO de valores hardcodeados.
     keys=['WIFI_SSID','WIFI_PSK','WIFI_AUTH','WIFI_ENCRYPT','WIFI_COUNTRY','WIFI_COUNTRYREGION',
           'WIFI_CHANNEL','WIFI_HT_BW','WIFI_HT_EXTCHA','WIFI_HT_GI','WIFI_HT_MCS','WIFI_BSSCOEX',
-          'WIFI_WMM','WIFI_TXBURST','WIFI_TXPOWER','WIFI_HIDESSID','WIFI_WPS']
+          'WIFI_WMM','WIFI_TXBURST','WIFI_TXPOWER','WIFI_HIDESSID','WIFI_WPS',
+          'WIFI_REKEY','WIFI_ACL_POLICY','WIFI_ACL_LIST']
     L=['# --- config inyectada por router.py (desde config/local.conf) ---']
     for k in keys:
         L.append('%s=%s'%(k,_shq(cfg.get(k, CONF_DEFAULTS.get(k,'')))))
@@ -381,7 +386,7 @@ def _sh_sq(chunk):
 # que exista el bridge/IP): escribir el fichero por el serie en TROZOS CORTOS con
 # `printf %s '<=CH car.>' >> fichero`, con los saltos de linea explicitos. Cada linea tecleada
 # queda muy por debajo del limite, asi que el filtro nunca la ve. Reconstruye los bytes EXACTOS.
-def push_and_run_script(d, text, remote='/tmp/_run.sh', run_wait=12, end='DONE'):
+def push_and_run_script(d, text, remote='/tmp/_run.sh', run_wait=12):
     BUDGET=115                                    # max chars of any typed line (filtro ~128, margen)
     overhead=len("printf %s ")+len(" >> ")+len(remote)
     d.s.reset_input_buffer()
@@ -396,10 +401,17 @@ def push_and_run_script(d, text, remote='/tmp/_run.sh', run_wait=12, end='DONE')
             piece=ln[i:j]; i=j
             d.s.write(("printf %%s %s >> %s\n"%(_sh_sq(piece), remote)).encode()); d.s.flush(); time.sleep(0.03)
         d.s.write(("printf '\\n' >> %s\n"%remote).encode()); d.s.flush(); time.sleep(0.02)
-    d.wait('# ',5,echo=False)
+    # El eco del envio llega con retraso y esta lleno de '# ': NO sirve esperar al prompt (se daba por
+    # terminado un script que aun no habia empezado). Se usan marcas unicas que calcula el router: el
+    # eco de la orden muestra $((...)), y solo su EJECUCION imprime el numero.
+    n=random.randint(10000,99999)
+    d.send('echo PUSHED_$((%d+1))'%n)
+    if d.wait('PUSHED_%d'%(n+1),60,echo=False)[0]!=0:
+        d.out("[!] the router did not confirm receiving %s\n"%remote); return ''
     d.out("[*] running %s on the router...\n"%remote)
-    d.send("sh %s"%remote)
-    idx,buf=d.wait([end,'# '], run_wait)
+    d.send("sh %s; echo FINISHED_$((%d+2))"%(remote,n))
+    idx,buf=d.wait('FINISHED_%d'%(n+2), run_wait)
+    if idx!=0: d.out("\n[!] %s did not finish within %ds\n"%(remote,run_wait))
     return buf.decode('latin1','replace') if isinstance(buf,(bytes,bytearray)) else buf
 
 # ---------- preparar rootfs (CRITICO antes de empujar scripts) ----------
@@ -502,7 +514,7 @@ def apply_profile(d, name, cfg=None):
         text=open(dev).read()
         if cfg is not None:                 # inject SSID/key/channel... from config/local.conf
             text=conf_prelude(cfg)+text
-        d.out(push_and_run_script(d, text, '/tmp/profile.sh', run_wait=30))
+        push_and_run_script(d, text, '/tmp/profile.sh', run_wait=90)
     return True
 
 # ---------- gestion por LAN (reutilizable: flujo normal y --only-mgmt) ----------
@@ -519,8 +531,7 @@ def run_mgmt(d, a):
         else:  d.out("[!] WARNING: PC http (:%d) not responding; the router will retry the wget.\n"%a.http_port)
     scr=setup_mgmt_script(a.mgmt, a.mgmt_ip, a.mgmt_mask, a.mgmt_gw,
                           a.telnet_port, a.ssh_port, a.host_ip, a.http_port)
-    out=push_and_run_script(d, scr, '/tmp/mgmt.sh', run_wait=40)
-    d.out(out)
+    out=push_and_run_script(d, scr, '/tmp/mgmt.sh', run_wait=120)
     if httpd: httpd.terminate()
     rc=0
     fwname, fwcmd = host_firewall(a.http_port)
@@ -529,6 +540,10 @@ def run_mgmt(d, a):
         d.out("\n[!] SSH NOT started: the router could not fetch dropbearmulti/key from the PC http.\n")
         d.out("[!] Open the port on this host's firewall (%s):\n[!]   %s\n"%(fwname,fwtip))
         d.out("[!] (also check the PC has IP %s). Then RETRY only the management (no kernel reload):\n"%a.host_ip)
+        d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
+        rc=5
+    elif a.mgmt=='ssh' and not any(':%d '%a.ssh_port in l and 'LISTEN' in l for l in out.splitlines()):
+        d.out("\n[!] SSH is NOT listening on port %d. Retry only the management (no kernel reload):\n"%a.ssh_port)
         d.out("[!]   python3 tools/router.py %s --only-mgmt\n"%a.device)
         rc=5
     elif a.mgmt=='ssh':
@@ -752,7 +767,12 @@ def main():
     ap.add_argument('--install-ssh-config', action='store_true', dest='install_ssh_config',
                     help='write a ~/.ssh/config entry for MGMT_IP (Port, User root, ONLY the auto-generated '
                          'key) so a bare `ssh root@<MGMT_IP>` works. Done automatically after a successful load.')
+    ap.add_argument('--apply', action='store_true',
+                    help='apply config/local.conf WiFi settings to the RUNNING router over SSH: no reboot, no serial '
+                         '(same as tools/wifi_apply.py). WIFI_CHANNEL="auto" makes the router pick the best channel.')
     a=ap.parse_args()
+    if a.apply:
+        return subprocess.call([sys.executable, os.path.join(HERE,'wifi_apply.py')])
     if a.telnet: a.mgmt='telnet'   # the shortcut wins
     if a.host_ip is None:          # auto-detect the PC IP toward the gateway (portable on any PC)
         a.host_ip=detect_host_ip(a.mgmt_gw)
@@ -849,4 +869,5 @@ def main():
         d.close()
     return rc
 
-sys.exit(main())
+if __name__=='__main__':
+    sys.exit(main())

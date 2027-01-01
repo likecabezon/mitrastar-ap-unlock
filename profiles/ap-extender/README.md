@@ -38,7 +38,7 @@ ANTES del `insmod rt3593ap.ko`, así que emite ya con SSID/seguridad correctos.
 - El driver Ralink lee **`/etc/Wireless/RT2860AP/RT2860AP0.dat`** (NO `RT2860AP.dat`). Campos
   por BSS: `SSID1`, `WPAPSK1`, `AuthMode=WPA2PSK`, `EncrypType=AES`, `Channel`, `CountryCode`.
 - Orden de modulos (crítico): `module_sel → usbhost/usbledctl → tcledctrl → tccicmd → raeth → rt3593ap`.
-- `/tmp` es **ramfs** (no tmpfs). `brctl` está en `/usr/bin/brctl`. No hay `iwpriv`/`iwconfig`.
+- `/tmp` es **ramfs** (no tmpfs). `brctl` está en `/usr/bin/brctl`. `iwpriv` está en `/userfs/bin/iwpriv` (fuera del PATH); no hay `iwconfig`.
 - Recargar WiFi en caliente: quitar ra0 del bridge, `ifconfig ra0 down`, `rmmod rt3593ap`, reconfigurar
   AP0.dat, `insmod rt3593ap.ko`, `ifconfig ra0 up`, re-add al bridge (ver wifi_cfg.sh).
 

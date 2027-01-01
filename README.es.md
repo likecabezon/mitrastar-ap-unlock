@@ -59,6 +59,16 @@ python3 tools/router.py --setup
 - **IP del PC (host-ip):** se **autodetecta** hacia el gateway; portable en cualquier equipo/red.
 - **Clave WiFi:** cambia `WIFI_PSK` por una fuerte (≥12 car.). WPA2‑AES; WPA3/PMF no lo soporta el driver.
 
+### Cambiar el WiFi sin reiniciar
+Edita `config/local.conf` y ejecuta:
+```
+python3 tools/router.py --apply          # aplica los WIFI_* por SSH (el WiFi se corta ~30 s)
+python3 tools/wifi_apply.py --status     # clientes conectados y qué ha negociado cada uno
+python3 tools/wifi_apply.py --scan       # ocupación por canal
+```
+Con `WIFI_CHANNEL="auto"` (por defecto) el router mide y elige el canal menos saturado en cada arranque y en
+cada `--apply`. No vuelve a medir por su cuenta, porque el barrido corta el WiFi.
+
 ## Por etapas (manual)
 
 El mismo `router.py` permite hacerlo paso a paso, y elegir **qué perfil** cargar:

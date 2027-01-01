@@ -14,9 +14,9 @@ WIFI_COUNTRY="ES"
 WIFI_COUNTRYREGION="1"           # region 2.4GHz (1 = ch 1-13, Europa)
 
 # --- Rendimiento (optimizado 2026-12-22; techo real ~80-90 Mbit a 40MHz, 1 stream) ---
-WIFI_CHANNEL="11"                # VALIDADO: 11 + ext ABAJO. En 2.4GHz el 40MHz NO cuajaba en canal 1.
+WIFI_CHANNEL="auto"              # auto = el router mide y elige canal+extension en cada arranque/aplicacion. O fijo: 1..13
 WIFI_HT_BW="1"                   # 0=20MHz  1=40MHz  (40MHz = doble de velocidad)
-WIFI_HT_EXTCHA="0"               # extension: 0=ABAJO (obligatorio con canal 8..13, p.ej. 11), 1=ARRIBA (canal 1..7)
+WIFI_HT_EXTCHA="1"               # solo con canal fijo: 0=ABAJO (canal 5..13)  1=ARRIBA (canal 1..9). Con auto se ignora
 WIFI_HT_GI="1"                   # 1=short guard interval (+11% velocidad)
 WIFI_HT_MCS="33"                 # 33=auto rate
 WIFI_BSSCOEX="0"                 # 0=NO caer a 20MHz por redes vecinas (FUERZA 40MHz). 1=buen vecino (cae a 20)
@@ -25,6 +25,9 @@ WIFI_TXBURST="1"                 # 1=TX burst ON
 WIFI_TXPOWER="100"               # % (0-100). 100=maximo permitido por CountryCode (tope legal ES).
 WIFI_HIDESSID="0"                # 1=ocultar SSID
 WIFI_WPS="0"                     # 0=WPS desactivado (seguridad)
+WIFI_REKEY="3600"                # rotacion de la clave de grupo, en segundos (0=nunca)
+WIFI_ACL_POLICY="0"              # filtro MAC: 0=off  1=SOLO la lista  2=todos MENOS la lista
+WIFI_ACL_LIST=""                 # MACs separadas por ;  (ojo: los moviles usan MAC aleatoria por red)
 
 # ---------- Red / bridge / gestion ----------
 MGMT_IP="192.168.1.250"          # IP de gestion del bridge (FUERA del pool DHCP del router principal)

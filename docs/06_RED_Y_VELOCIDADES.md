@@ -64,3 +64,20 @@ cat /proc/tc3162/gsw_link_st               # velocidad negociada por puerto del 
 cat /tmp/etc/Wireless/RT2860AP/RT2860AP0.dat   # config WiFi activa
 ```
 Reaplicar config tras editar `config/local.conf`:  `python3 tools/wifi_apply.py`
+
+## 5. La velocidad depende del dispositivo cliente
+`python3 tools/wifi_apply.py --status` muestra lo que ha negociado cada cliente:
+
+| Lo que se ve | Significado | Enlace máximo |
+|---|---|---|
+| `BW 40M`, `MCS 7`, `SGI 1` | el cliente aprovecha todo el chip | 150 Mbit |
+| `BW 20M`, `MCS 7` | el cliente no usa 40 MHz en 2.4 GHz: límite suyo, no del router | 72 Mbit |
+| `MCS` bajo y `RSSI` por debajo de unos -70 | mala señal: acercar o reubicar el equipo | variable |
+
+Un cliente lento también resta velocidad a los demás, porque ocupa más tiempo de aire.
+
+## 6. Elegir canal (`wifi_apply.py --scan`)
+Usa `iwpriv ra0 set AutoChannelSel=2` + `get_channel_info`. `Dirty` solo se rellena al terminar el barrido
+(~6 s); antes todo lee 0. `SiteSurvey` no devuelve nada en modo AP. Es una puntuación del driver basada en las
+redes vecinas, no una medida de Mbit. Un barrido suelto se pierde redes (canal 1: 0 en 2 de 5 barridos, ~200 en el
+resto), por eso `--scan` y `WIFI_CHANNEL="auto"` hacen 4 y toman el máximo de cada canal. El barrido corta el WiFi unos segundos; la red por cable no se ve afectada.

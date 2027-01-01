@@ -151,7 +151,7 @@ Tras cualquier reset la consola vuelve a **115200** sola.
   `Channel`, `CountryCode`, `CountryRegion`. El driver lee el .dat en el `insmod`.
 - Orden de modulos (resuelto con readelf, imprescindible):
   `module_sel → usbhost/usbledctl → tcledctrl → tccicmd → raeth(=>eth0) → rt3593ap(=>ra0)`.
-- `eth0` = CPU hacia el switch LAN. `brctl` en `/usr/bin/brctl`. `/tmp` = **ramfs**. No hay iwpriv/iwconfig.
+- `eth0` = CPU hacia el switch LAN. `brctl` en `/usr/bin/brctl`. `/tmp` = **ramfs**. `iwpriv` SÍ existe: `/userfs/bin/iwpriv` (fuera del PATH); no hay iwconfig.
 - Bridge AP: `brctl addbr br0; addif br0 eth0; addif br0 ra0; stp off`. Bridge L2 puro (sin DHCP/NAT).
 - Verificado: cliente WPA2-AES asociado; `br0` con IP de gestion pingo gateway (192.168.1.1),
   LAN (192.168.1.140) e internet (8.8.8.8). Cliente WiFi coge DHCP del router principal via bridge.

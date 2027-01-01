@@ -70,6 +70,16 @@ python3 tools/router.py --setup
 - **Host IP:** **auto-detected** toward the gateway; portable on any machine/network.
 - **Wi-Fi key:** change `WIFI_PSK` to a strong one (≥12 chars). WPA2-AES; WPA3/PMF is not supported by the driver.
 
+### Change the Wi-Fi settings without rebooting
+Edit `config/local.conf`, then:
+```
+python3 tools/router.py --apply          # applies the WIFI_* settings over SSH (Wi-Fi drops ~30 s)
+python3 tools/wifi_apply.py --status     # connected clients and what each one negotiated
+python3 tools/wifi_apply.py --scan       # occupancy per channel
+```
+With `WIFI_CHANNEL="auto"` (default) the router measures and picks the least congested channel at every
+boot and every `--apply`. It does not re-scan on its own, because a scan interrupts the Wi-Fi.
+
 ## Step by step (manual)
 
 The same `router.py` lets you do it one step at a time and pick **which profile** to load:
