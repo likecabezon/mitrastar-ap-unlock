@@ -23,6 +23,12 @@ puerto serie, firewall), autodetecta la IP del PC, genera tu clave SSH si no exi
 el perfil por defecto (`ap-extender`) de frío hasta dejar el AP WiFi + SSH de gestión.
 Tarda ~8 min (la carga del kernel por serie es lenta pero fiable).
 
+> **Sin `pip` ni `venv`.** `pyserial` (Python puro) va **empaquetado** en
+> [`tools/vendor/`](tools/vendor/README.md): tras `git clone` funciona sin instalar nada,
+> evitando el bloqueo de PEP 668 (*"externally-managed-environment"*) en los Linux recientes.
+> Si el sistema ya tiene `pyserial` instalado, se usa ese. Solo necesitas **Python 3**,
+> **ssh-keygen** (OpenSSH) y un cliente SSH.
+
 Al terminar, conéctate por LAN con un único comando estándar (lee IP/puerto/clave de tu
 config, sin recordar nada):
 ```bash

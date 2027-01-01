@@ -49,6 +49,14 @@ SSH_DIR=os.path.join(ROOT,'config','ssh')
 SSH_KEY=os.path.join(SSH_DIR,'id_router')
 FILES_DIR=os.path.join(ROOT,'profiles','ssh-lan','files')   # served over http to the router (binaries)
 
+# pyserial puede no estar instalado: en Debian/Ubuntu/Fedora recientes PEP 668 bloquea 'pip install'
+# global. Si no esta en el sistema, usamos la copia EMPAQUETADA en tools/vendor/ (pyserial es Python
+# puro): funciona tras 'git clone' con CERO instalacion, sin pip, sin venv y sin red.
+try:
+    import serial  # noqa: F401  (del sistema si existe)
+except ImportError:
+    sys.path.insert(0, os.path.join(HERE,'vendor'))   # usa tools/vendor/serial
+
 # Valores por defecto embebidos: garantizan que el flujo funcione en un clon NUEVO aunque
 # no haya config/local.conf (gitignored) ni ap.conf.example. local.conf > ap.conf.example > esto.
 CONF_DEFAULTS={
@@ -599,13 +607,14 @@ def preflight(a, fix):
     print("== host preflight == os=%s dev=%s http=%d host-ip=%s fix=%s"
           %(osname, a.device, a.http_port, a.host_ip, fix))
 
-    # 1) python3 + pyserial
+    # 1) python3 + pyserial (del sistema, o la copia empaquetada en tools/vendor/ -> cero instalacion)
     try:
-        import serial; ok("python3 + pyserial")
+        import serial
+        src="system" if os.path.join(HERE,'vendor') not in serial.__file__ else "bundled (tools/vendor)"
+        ok("python3 + pyserial %s [%s]"%(getattr(serial,'VERSION','?'),src))
     except ImportError:
-        bad("missing python module 'pyserial'")
-        hint("pip install pyserial   (Debian/Ubuntu: sudo apt install python3-serial)")
-        if fix: dofix([sys.executable,'-m','pip','install','pyserial'])
+        bad("pyserial not importable (and the bundled copy in tools/vendor/ is missing)")
+        hint("reclone the repo, or: pip install pyserial  (Debian/Ubuntu: sudo apt install python3-serial)")
 
     # 2) serial port
     so=_serial_ok(a.device)

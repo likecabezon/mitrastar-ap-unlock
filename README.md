@@ -45,11 +45,15 @@ Cross-platform (the host-side checks are pure Python; nothing depends on `bash`)
 | OS | Serial port | Notes |
 |----|-------------|-------|
 | **Linux** | `/dev/ttyUSB0` | `--setup`/`--fix` use `sudo` for the `dialout` group, `chmod` and `ufw`. |
-| **Windows 10/11** | `COM3`, `COM4`… | Needs Python + `pip install pyserial`, built-in OpenSSH (`ssh-keygen`), and Git. Pass the COM port: `python tools\router.py COM3 --setup`. Allow Python through Windows Firewall if prompted. |
+| **Windows 10/11** | `COM3`, `COM4`… | Needs Python, built-in OpenSSH (`ssh-keygen`) and Git. Pass the COM port: `python tools\router.py COM3 --setup`. Allow Python through Windows Firewall if prompted. |
 | **macOS** | `/dev/tty.usbserial-*` | Like Linux without `ufw`/`dialout`. |
 
-Requirements on any OS: **Python 3**, **pyserial** (`pip install pyserial`), **ssh-keygen**
-(OpenSSH) and an SSH client to connect.
+Requirements on any OS: **Python 3**, **ssh-keygen** (OpenSSH) and an SSH client.
+
+> **No `pip`, no `venv` needed.** `pyserial` (pure Python) ships bundled in
+> [`tools/vendor/`](tools/vendor/README.md): after `git clone` it just runs, which
+> avoids the PEP 668 *"externally-managed-environment"* block on recent Linux distros.
+> If the system already has `pyserial`, that one is used instead.
 
 ## Customization (easy to modify)
 
