@@ -47,15 +47,7 @@ CONF_LOCAL=os.path.join(ROOT,'config','local.conf')
 CONF_EXAMPLE=os.path.join(ROOT,'config','ap.conf.example')
 SSH_DIR=os.path.join(ROOT,'config','ssh')
 SSH_KEY=os.path.join(SSH_DIR,'id_router')
-FILES_DIR=os.path.join(ROOT,'profiles','ssh-lan','files')   # served over http to the router
-
-# El shell/consola del firmware RECHAZA las lineas de entrada de mas de ~128 caracteres con
-# "Command "..." is forbidden!" (filtro de comandos largos, visto en varias sesiones). Por eso NO
-# se pueden teclear scripts con lineas largas (ni via heredoc). Solucion: cuando hay un http del PC
-# sirviendo FILES_DIR, los scripts se ENTREGAN por http (wget corto) y las lineas largas viven en el
-# fichero, nunca se teclean. _HTTP guarda (host,port) del server vivo; lo setea serve_ssh_files.
-LONGCMD_LIMIT=120
-_HTTP={'host':None,'port':None}
+FILES_DIR=os.path.join(ROOT,'profiles','ssh-lan','files')   # served over http to the router (binaries)
 
 # Valores por defecto embebidos: garantizan que el flujo funcione en un clon NUEVO aunque
 # no haya config/local.conf (gitignored) ni ap.conf.example. local.conf > ap.conf.example > esto.
@@ -370,48 +362,37 @@ def boot_os(d, kernel, image=1, fast_baud=0):
     d.wait('# ',10); d.out("\n[*] === SHELL ROOT ===\n")
     return True
 
-# ---------- empujar y ejecutar scripts (esquiva el filtro de comandos largos del shell) ----------
+# ---------- empujar y ejecutar scripts (sorteando el filtro de comandos largos del shell) ----------
+def _sh_sq(chunk):
+    # entrecomillado seguro: 'texto' con las comillas simples escapadas como '\''
+    return "'"+chunk.replace("'", "'\\''")+"'"
+
+# El shell/consola del firmware RECHAZA toda linea de ENTRADA de mas de ~128 car. con
+# 'Command "..." is forbidden!' (incluso dentro de un heredoc). Por eso NO se puede teclear un
+# script con lineas largas. Solucion que NO depende de red (sirve en arranque EN FRIO, antes de
+# que exista el bridge/IP): escribir el fichero por el serie en TROZOS CORTOS con
+# `printf %s '<=CH car.>' >> fichero`, con los saltos de linea explicitos. Cada linea tecleada
+# queda muy por debajo del limite, asi que el filtro nunca la ve. Reconstruye los bytes EXACTOS.
 def push_and_run_script(d, text, remote='/tmp/_run.sh', run_wait=12, end='DONE'):
-    # Prefer HTTP delivery (robust against the firmware's long-command filter). Fall back to a
-    # heredoc only if no http server is up (and warn if a line would hit the filter).
-    if _HTTP['host']:
-        return _http_push_run(d, text, remote, run_wait, end)
-    longest=max((len(l) for l in text.splitlines()), default=0)
-    if longest>LONGCMD_LIMIT:
-        d.out("[!] WARNING: a script line is %d chars and no PC http is up; the firmware's long-command "
-              "filter may reject it ('is forbidden!'). Use the os-base/os-config flow so it is sent via http.\n"%longest)
+    BUDGET=115                                    # max chars of any typed line (filtro ~128, margen)
+    overhead=len("printf %s ")+len(" >> ")+len(remote)
     d.s.reset_input_buffer()
-    d.send("cat > %s <<'XEOF'"%remote); time.sleep(0.3)
-    for ln in text.splitlines():
-        d.s.write((ln+'\n').encode()); d.s.flush(); time.sleep(0.02)
-    d.send("XEOF"); d.wait('# ',3)
+    d.send(": > %s"%remote); d.wait('# ',4,echo=False)   # crear/truncar el fichero
+    for ln in text.split('\n'):
+        i=0; n=len(ln)
+        while i < n:
+            # crecer el trozo mientras el comando resultante quepa en BUDGET (cuenta el escapado)
+            j=i
+            while j < n and overhead+len(_sh_sq(ln[i:j+1])) <= BUDGET: j+=1
+            if j==i: j=i+1                          # al menos 1 char (p.ej. una comilla escapada)
+            piece=ln[i:j]; i=j
+            d.s.write(("printf %%s %s >> %s\n"%(_sh_sq(piece), remote)).encode()); d.s.flush(); time.sleep(0.03)
+        d.s.write(("printf '\\n' >> %s\n"%remote).encode()); d.s.flush(); time.sleep(0.02)
+    d.wait('# ',5,echo=False)
     d.out("[*] running %s on the router...\n"%remote)
     d.send("sh %s"%remote)
     idx,buf=d.wait([end,'# '], run_wait)
     return buf.decode('latin1','replace') if isinstance(buf,(bytes,bytearray)) else buf
-
-def _http_push_run(d, text, remote, run_wait, end):
-    # Write the script into the served dir and fetch it on the router with a SHORT wget line
-    # (bypasses the ~128-char long-command filter: the long lines live in the file, not typed).
-    fname='_push'+remote.replace('/','_')+'.gen.sh'
-    served=os.path.join(FILES_DIR, fname)
-    try:
-        with open(served,'w') as f: f.write(text)
-    except OSError as e:
-        d.out("[!] cannot write %s: %s -> heredoc fallback\n"%(served,e))
-        save=_HTTP['host']; _HTTP['host']=None
-        try: return push_and_run_script(d, text, remote, run_wait, end)
-        finally: _HTTP['host']=save
-    url='http://%s:%d/%s'%(_HTTP['host'], _HTTP['port'], fname)
-    d.s.reset_input_buffer()
-    d.out("[*] delivering %s via http -> %s\n"%(fname, remote))
-    d.send('wget -q -O %s %s'%(remote, url)); d.wait('# ', 15, echo=False)
-    d.send('sh %s'%remote)
-    idx,buf=d.wait([end,'# '], run_wait)
-    out=buf.decode('latin1','replace') if isinstance(buf,(bytes,bytearray)) else buf
-    try: os.remove(served)
-    except OSError: pass
-    return out
 
 # ---------- preparar rootfs (CRITICO antes de empujar scripts) ----------
 # En arranque limpio la raiz es squashfs de SOLO LECTURA: hay que montar /tmp ramfs (y /proc, /sys,
@@ -488,7 +469,6 @@ def serve_ssh_files(host_ip, http_port):
     if os.path.exists(pub): shutil.copy(pub, os.path.join(fdir,'authorized_keys.pub'))
     p=subprocess.Popen([sys.executable,'-m','http.server',str(http_port),'--bind','0.0.0.0'],
                        cwd=fdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    _HTTP['host']=host_ip; _HTTP['port']=int(http_port)   # enables http script delivery
     import urllib.request
     ok=False
     for _ in range(20):   # hasta ~5s esperando a que sirva
@@ -509,7 +489,7 @@ def apply_profile(d, name, cfg=None):
         try: subprocess.Popen(['bash',host], env=env); time.sleep(1.5)
         except OSError: d.out("[!] could not run host.sh (no 'bash'? on Windows use WSL/Git Bash)\n")
     if os.path.exists(dev):
-        d.out("[*] device.sh (on the router; delivered via http if available)...\n")
+        d.out("[*] device.sh (pushed to the router over serial, in short chunks)...\n")
         text=open(dev).read()
         if cfg is not None:                 # inject SSID/key/channel... from config/local.conf
             text=conf_prelude(cfg)+text
@@ -517,22 +497,22 @@ def apply_profile(d, name, cfg=None):
     return True
 
 # ---------- gestion por LAN (reutilizable: flujo normal y --only-mgmt) ----------
-# httpd: if the caller already started the PC http server (serve_ssh_files), pass it so we reuse it
-# (and the caller stops it). If None and mgmt=ssh, we start/stop our own (e.g. --only-mgmt).
-def run_mgmt(d, a, httpd=None):
+# El script de gestion se EMPUJA por serie (push_and_run_script, sin red). El http del PC solo sirve
+# para que el ROUTER baje los BINARIOS (dropbearmulti + clave) por wget, ya DENTRO del script, DESPUES
+# de que este asigne la IP -> por eso el http basta con arrancarlo aqui.
+def run_mgmt(d, a):
     d.out("[*] LAN management: %s (after the profile, on br0/eth0)...\n"%a.mgmt)
-    own=False
-    if a.mgmt=='ssh' and httpd is None:
+    httpd=None
+    if a.mgmt=='ssh':
         ensure_ssh_key()                                   # fresh clone: generate config/ssh/id_router if missing
         httpd,ok=serve_ssh_files(a.host_ip, a.http_port)   # the router fetches dropbearmulti+key over http
-        own=True
         if ok: d.out("[*] PC http serving on :%d (dropbearmulti+key).\n"%a.http_port)
         else:  d.out("[!] WARNING: PC http (:%d) not responding; the router will retry the wget.\n"%a.http_port)
     scr=setup_mgmt_script(a.mgmt, a.mgmt_ip, a.mgmt_mask, a.mgmt_gw,
                           a.telnet_port, a.ssh_port, a.host_ip, a.http_port)
     out=push_and_run_script(d, scr, '/tmp/mgmt.sh', run_wait=40)
     d.out(out)
-    if own and httpd: httpd.terminate(); _HTTP['host']=None
+    if httpd: httpd.terminate()
     rc=0
     fwname, fwcmd = host_firewall(a.http_port)
     fwtip = fwcmd if fwcmd else "open port %d on your firewall"%a.http_port
@@ -844,26 +824,16 @@ def main():
             if not to_uboot(d,a.interrupt_timeout): return 2
             if not boot_os(d,a.kernel,a.image,a.fast_baud): return 3
             # 1) preparar rootfs (/tmp rw, /proc, modulos) ANTES de empujar nada
-            httpd=None
             if a.stage in ('os-base','os-config'):
                 prep_rootfs(d)
-                # Start ONE PC http server for the whole flow: it both DELIVERS scripts (device.sh /
-                # mgmt) so their long lines bypass the firmware's long-command filter, and serves
-                # dropbearmulti + the ssh key. Having it up now makes apply_profile use http too.
-                if a.mgmt=='ssh': ensure_ssh_key()
-                httpd,hok=serve_ssh_files(a.host_ip, a.http_port)
-                if hok: d.out("[*] PC http up on :%d (script delivery + ssh files).\n"%a.http_port)
-                else:   d.out("[!] PC http (:%d) not responding yet; check the firewall (see --check).\n"%a.http_port)
-            try:
-                # 2) aplicar el perfil (p.ej. ap-extender: bridge+WiFi) ANTES de la gestion
-                if a.stage=='os-config':
-                    if not a.profile: d.out("[!] --stage os-config requires --profile\n"); rc=4
-                    else: apply_profile(d,a.profile,cfg)
-                # 3) gestion por LAN (SSH de serie; telnet opcional) DESPUES del perfil -> IP en br0/eth0
-                if a.stage in ('os-base','os-config') and rc==0:
-                    rc=run_mgmt(d, a, httpd=httpd)
-            finally:
-                if httpd: httpd.terminate(); _HTTP['host']=None
+            # 2) aplicar el perfil (p.ej. ap-extender: bridge+WiFi) ANTES de la gestion.
+            #    device.sh se empuja por SERIE en trozos cortos (no hay red todavia).
+            if a.stage=='os-config':
+                if not a.profile: d.out("[!] --stage os-config requires --profile\n"); rc=4
+                else: apply_profile(d,a.profile,cfg)
+            # 3) gestion por LAN (SSH de serie; telnet opcional) DESPUES del perfil -> IP en br0/eth0
+            if a.stage in ('os-base','os-config') and rc==0:
+                rc=run_mgmt(d, a)
         d.out("\n[*] done. Attach your terminal if you want: picocom -b 115200 %s\n"%a.device)
     finally:
         d.close()
