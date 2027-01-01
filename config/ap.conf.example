@@ -6,8 +6,8 @@
 # =====================================================================
 
 # ---------- WiFi AP (2.4 GHz, Ralink RT5390 1T1R, driver rt3593ap) ----------
-WIFI_SSID="WIFI_ALTO"
-WIFI_PSK="12345678"   # placeholder neutro: CAMBIALO por tu clave fuerte (>=12 car.) en config/local.conf
+WIFI_SSID="miap"
+WIFI_PSK="changeme"   # placeholder neutro: CAMBIALO por tu clave fuerte (>=12 car.) en config/local.conf
 WIFI_AUTH="WPA2PSK"              # WPA2PSK (recomendado). WPA3/PMF NO soportado por este driver.
 WIFI_ENCRYPT="AES"              # AES (no usar TKIP: capa a 54M y es inseguro)
 WIFI_COUNTRY="ES"

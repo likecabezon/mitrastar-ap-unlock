@@ -15,8 +15,8 @@ mkdir -p /tmp/var/run /tmp/var/lock /tmp/var/log
 # WIFI_CONF_BEGIN (tools/wifi_apply.py reutiliza esta seccion en caliente: no borrar las marcas)
 # --- CONFIG (viene de config/local.conf, inyectada por router.py). Si se ejecuta a MANO
 #     sin esa inyeccion, estos ':=' aplican los valores por defecto VALIDADOS 2026-12-22. ---
-: ${WIFI_SSID:=wifi_alto}
-: ${WIFI_PSK:=12345678}
+: ${WIFI_SSID:=miap}
+: ${WIFI_PSK:=changeme}
 : ${WIFI_AUTH:=WPA2PSK}
 : ${WIFI_ENCRYPT:=AES}
 : ${WIFI_COUNTRY:=ES}

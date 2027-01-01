@@ -52,7 +52,7 @@ Flujo: editar `config/local.conf` → `python3 tools/wifi_apply.py` (en caliente
 - [x] **Arranque en frío validado** (2027-01-01): power-cycle → AP con canal auto + SSH. Corregida una carrera en
       `push_and_run_script` que cerraba el http antes de que el router bajara dropbear.
 - [x] **Seguridad:** WPS off, rotación de clave de grupo cada hora (`WIFI_REKEY`).
-- [ ] **Cambiar la clave `12345678`** por una fuerte (`WIFI_PSK`): la elige el usuario; desconecta a todos los equipos.
+- [ ] **Cambiar la clave por defecto `changeme`** por una fuerte (`WIFI_PSK`): la elige el usuario; desconecta a todos los equipos.
 - [ ] Opcional, sin probar en vivo: `WIFI_HIDESSID`, filtro MAC (`WIFI_ACL_POLICY`/`WIFI_ACL_LIST`).
 - [ ] Medir throughput real con el canal automático (referencia en canal 11: 66 bajada / 50 subida).
 - WPA3: no soportado por este driver.
